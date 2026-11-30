@@ -1,10 +1,12 @@
 import React, { useState } from 'react';
 import { PageType } from '../types';
 import { COMPANY_DETAILS } from '../data/solarData';
-import { Globe, FileText, Search, ArrowRight, ShieldCheck, MapPin, Calculator, HelpCircle, Phone, BookOpen, Layers } from 'lucide-react';
+import { useCMS } from '../context/CMSContext';
+import { Globe, FileText, Search, ArrowRight, ShieldCheck, Calculator, Phone, BookOpen, Layers } from 'lucide-react';
 
 interface SitemapPageProps {
   onNavigate: (page: PageType) => void;
+  onNavigatePath?: (path: string) => void;
   onOpenQuoteModal: () => void;
 }
 
@@ -15,53 +17,82 @@ interface SitemapCategory {
     title: string;
     description: string;
     page: PageType;
+    path?: string;
     externalUrl?: string;
     tag?: string;
   }[];
 }
 
-export const SitemapPage: React.FC<SitemapPageProps> = ({ onNavigate, onOpenQuoteModal }) => {
+export const SitemapPage: React.FC<SitemapPageProps> = ({ onNavigate, onNavigatePath, onOpenQuoteModal }) => {
+  const { cms } = useCMS();
   const [search, setSearch] = useState('');
+
+  const customPages = (cms?.pages || []).filter((p) => !p.isSystem);
+  const cmsBlogs = cms?.blogs || [];
+  const cmsNews = cms?.news || [];
 
   const categories: SitemapCategory[] = [
     {
       title: 'Main Navigation & Corporate Overview',
       icon: <Layers className="w-5 h-5 text-[#0B4F6C]" />,
       items: [
-        { title: 'Home Page', description: 'Rejoy Solar Power main portal, CREDA certification & PM Surya Ghar highlights.', page: 'home' },
-        { title: 'About Us', description: 'Company history, executive team, 250+ MW installation track record & engineering credentials.', page: 'about' },
-        { title: 'Contact Us', description: 'Headquarters address in Risali Bhilai, helpline phone numbers, email, and interactive Google Map.', page: 'contact' },
-        { title: 'Privacy Policy', description: 'Data privacy practices, customer safety terms, and compliance framework.', page: 'privacy' },
+        { title: 'Home Page', description: 'Rejoy Solar Power main portal, CREDA certification & PM Surya Ghar highlights.', page: 'home', path: '/' },
+        { title: 'About Us', description: 'Company history, executive team, 100+ MW installation track record & engineering credentials.', page: 'about', path: '/about' },
+        { title: 'Contact Us', description: 'Headquarters address in Risali Bhilai, helpline phone numbers, email, and interactive Google Map.', page: 'contact', path: '/contact' },
+        { title: 'Privacy Policy', description: 'Data privacy practices, customer safety terms, and compliance framework.', page: 'privacy', path: '/privacy' },
+        { title: 'Terms & Conditions', description: 'Standard EPC warranty coverage, subsidy guidelines & customer service terms.', page: 'terms', path: '/terms' },
       ],
     },
     {
       title: 'Solar EPC Services & Solutions',
       icon: <ShieldCheck className="w-5 h-5 text-emerald-600" />,
       items: [
-        { title: 'Residential Rooftop Solar', description: 'On-grid rooftop solar systems with up to ₹78,000 PM Surya Ghar subsidy and CSPDCL net metering.', page: 'residential', tag: 'Up to ₹78k Subsidy' },
-        { title: 'Commercial Solar Energy', description: 'Corporate offices, colleges, hospitals, and commercial complex solar with 40% tax depreciation.', page: 'commercial', tag: '40% Tax Benefit' },
-        { title: 'Industrial Solar EPC', description: 'Megawatt power plants, steel mill captive solar, and sub-3 year financial ROI payback.', page: 'industrial', tag: 'MW Scale' },
-        { title: 'Solar EPC & Battery Storage (BESS)', description: 'Turnkey engineering, procurement, construction, lithium battery storage & 24/7 AMC O&M.', page: 'solar-epc' },
+        { title: 'Residential Rooftop Solar', description: 'On-grid rooftop solar systems with up to ₹78,000 PM Surya Ghar subsidy and CSPDCL net metering.', page: 'residential', path: '/residential', tag: 'Up to ₹78k Subsidy' },
+        { title: 'Commercial Solar Energy', description: 'Corporate offices, colleges, hospitals, and commercial complex solar with 40% tax depreciation.', page: 'commercial', path: '/commercial', tag: '40% Tax Benefit' },
+        { title: 'Industrial Solar EPC', description: 'Megawatt power plants, steel mill captive solar, and sub-3 year financial ROI payback.', page: 'industrial', path: '/industrial', tag: 'MW Scale' },
+        { title: 'Solar EPC & Battery Storage (BESS)', description: 'Turnkey engineering, procurement, construction, lithium battery storage & 24/7 AMC O&M.', page: 'solar-epc', path: '/solar-epc' },
       ],
     },
     {
       title: 'Calculators, Subsidy & GEO Tools',
       icon: <Calculator className="w-5 h-5 text-[#FDB813]" />,
       items: [
-        { title: 'Solar Financial & EMI Calculator', description: 'Estimate system kW size, annual bill savings, net investment, and bank EMI breakdown.', page: 'calculator', tag: 'Interactive Tool' },
-        { title: 'PM Surya Ghar Subsidy Checker', description: 'Check central government & Chhattisgarh CREDA subsidy eligibility by rooftop area and monthly bill.', page: 'subsidy', tag: 'Live Subsidy' },
-        { title: 'Chhattisgarh City Locations Hub', description: 'City-specific solar irradiance data for Bhilai, Durg, Raipur, Bilaspur, Korba, and Rajnandgaon.', page: 'locations', tag: 'Local SEO' },
-        { title: 'AI Knowledge Base & LLMs Index', description: 'Generative Engine Optimization (GEO) raw specs, JSON-LD schemas, and LLM text manifest.', page: 'llms', tag: 'GEO & AI' },
+        { title: 'Solar Financial & EMI Calculator', description: 'Estimate system kW size, annual bill savings, net investment, and bank EMI breakdown.', page: 'calculator', path: '/calculator', tag: 'Interactive Tool' },
+        { title: 'PM Surya Ghar Subsidy Checker', description: 'Check central government & Chhattisgarh CREDA subsidy eligibility by rooftop area and monthly bill.', page: 'subsidy', path: '/subsidy', tag: 'Live Subsidy' },
+        { title: 'Chhattisgarh City Locations Hub', description: 'City-specific solar irradiance data for Bhilai, Durg, Raipur, Bilaspur, Korba, and Rajnandgaon.', page: 'locations', path: '/locations', tag: 'Local SEO' },
+        { title: 'AI Knowledge Base & LLMs Index', description: 'Generative Engine Optimization (GEO) raw specs, JSON-LD schemas, and LLM text manifest.', page: 'llms', path: '/llms', tag: 'GEO & AI' },
       ],
     },
     {
-      title: 'Portfolio, Gallery & Educational Resources',
+      title: 'Portfolio, Blog, News & Educational Resources',
       icon: <BookOpen className="w-5 h-5 text-sky-600" />,
       items: [
-        { title: 'Projects & Case Studies', description: 'Detailed case studies of completed residential, commercial, and industrial installations.', page: 'projects' },
-        { title: 'Drone Photography Gallery', description: 'High-resolution aerial photography of completed solar rooftops across Chhattisgarh.', page: 'gallery' },
-        { title: 'Blog & Clean Energy News', description: 'Solar rooftop guides, CSPDCL tariff updates, and step-by-step subsidy application tutorials.', page: 'blog' },
-        { title: 'Frequently Asked Questions (FAQs)', description: 'Net metering policies, panel warranties, winter power yield, and maintenance tips.', page: 'faq' },
+        { title: 'Projects & Case Studies', description: 'Detailed case studies of completed residential, commercial, and industrial installations.', page: 'projects', path: '/projects' },
+        { title: 'Drone Photography Gallery', description: 'High-resolution aerial photography of completed solar rooftops across Chhattisgarh.', page: 'gallery', path: '/gallery' },
+        { title: 'Blog & Clean Energy Articles', description: 'Solar rooftop guides, CSPDCL tariff updates, and step-by-step subsidy application tutorials.', page: 'blog', path: '/blog' },
+        { title: 'Company News & Updates', description: 'Press releases, CREDA subsidy camps, and commissioning milestones.', page: 'news', path: '/news' },
+        { title: 'Frequently Asked Questions (FAQs)', description: 'Net metering policies, panel warranties, winter power yield, and maintenance tips.', page: 'faq', path: '/faq' },
+        ...customPages.map((p) => ({
+          title: p.title,
+          description: p.subtitle || `Custom CMS page at ${p.slug}`,
+          page: 'home' as PageType,
+          path: p.slug,
+          tag: 'CMS Page',
+        })),
+        ...cmsBlogs.map((b) => ({
+          title: b.title,
+          description: b.excerpt,
+          page: 'blog' as PageType,
+          path: `/blog/${b.slug}`,
+          tag: 'Blog',
+        })),
+        ...cmsNews.map((n) => ({
+          title: n.title,
+          description: n.shortDescription,
+          page: 'news' as PageType,
+          path: `/news/${n.slug}`,
+          tag: 'News',
+        })),
       ],
     },
     {
@@ -140,7 +171,7 @@ export const SitemapPage: React.FC<SitemapPageProps> = ({ onNavigate, onOpenQuot
                           {item.title}
                         </span>
                         {item.tag && (
-                          <span className="px-2 py-0.5 rounded text-[9px] font-bold uppercase bg-[#0B4F6C]/10 text-[#0B4F6C] dark:bg-[#FDB813]/20 dark:text-[#FDB813]">
+                          <span className="px-2 py-0.5 rounded text-[9px] font-bold uppercase bg-[#0B4F6C]/10 text-[#0B4F6C] dark:bg-[#FDB813]/20 dark:text-[#FDB813] shrink-0">
                             {item.tag}
                           </span>
                         )}
@@ -161,7 +192,7 @@ export const SitemapPage: React.FC<SitemapPageProps> = ({ onNavigate, onOpenQuot
                         </a>
                       ) : (
                         <button
-                          onClick={() => onNavigate(item.page)}
+                          onClick={() => (item.path && onNavigatePath ? onNavigatePath(item.path) : onNavigate(item.page))}
                           className="inline-flex items-center gap-1.5 text-xs font-bold text-[#0B4F6C] dark:text-[#FDB813] hover:underline pt-1"
                         >
                           <span>Visit Page</span>

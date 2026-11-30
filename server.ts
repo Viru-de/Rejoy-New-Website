@@ -1,15 +1,40 @@
 import express from "express";
-import path from "path";
+import fs from "node:fs";
+import path from "node:path";
 import { createServer as createViteServer } from "vite";
 import { GoogleGenAI } from "@google/genai";
 
 import dotenv from "dotenv";
 dotenv.config();
 
+import { getDbStatus, initDatabase, isDbReady, UPLOADS_DIR } from "./server/db.js";
+import { registerAuthRoutes, syncEnvAdmin } from "./server/auth.js";
+import { registerPublicRoutes } from "./server/routes/publicRoutes.js";
+import { registerAdminRoutes } from "./server/routes/adminRoutes.js";
+import { injectSeoIntoHtml, resolveRedirectForPath } from "./server/cmsService.js";
+import { scheduleAutomaticBackups } from "./server/backupService.js";
+
 const app = express();
 const PORT = Number(process.env.PORT) || 3000;
 
-app.use(express.json());
+app.set("trust proxy", 1);
+app.use(express.json({ limit: "10mb" }));
+app.use(express.urlencoded({ extended: true, limit: "10mb" }));
+
+// Serve uploaded CMS media files with strict security headers
+app.use(
+  "/uploads",
+  express.static(UPLOADS_DIR, {
+    setHeaders: (res) => {
+      res.setHeader("X-Content-Type-Options", "nosniff");
+      res.setHeader(
+        "Content-Security-Policy",
+        "default-src 'none'; img-src 'self' data:; media-src 'self'; style-src 'unsafe-inline'"
+      );
+      res.setHeader("Cache-Control", "public, max-age=604800");
+    },
+  })
+);
 
 // Initialize Gemini Client
 const getGeminiClient = () => {
@@ -28,10 +53,11 @@ const getGeminiClient = () => {
 };
 
 // API Health Check
-app.get("/api/health", (req, res) => {
+app.get("/api/health", (_req, res) => {
   res.json({
     status: "ok",
     hasGeminiKey: !!process.env.GEMINI_API_KEY && process.env.GEMINI_API_KEY !== "MY_GEMINI_API_KEY",
+    db: getDbStatus(),
     timestamp: new Date().toISOString(),
   });
 });
@@ -39,7 +65,7 @@ app.get("/api/health", (req, res) => {
 // AI Solar Assistant Chatbot API
 app.post("/api/chat", async (req, res) => {
   try {
-    const { message, history } = req.body;
+    const { message } = req.body;
     if (!message) {
       return res.status(400).json({ error: "Message is required" });
     }
@@ -47,20 +73,35 @@ app.post("/api/chat", async (req, res) => {
     const ai = getGeminiClient();
 
     if (!ai) {
-      // Intelligent enterprise fallback response if API key is not configured
       const lower = message.toLowerCase();
-      let reply = "Welcome to Rejoy Solar Power! I am your AI Clean Energy Consultant for Chhattisgarh. How can I assist with your residential rooftop solar, PM Surya Ghar subsidy, or commercial solar installation today?";
+      let reply =
+        "Welcome to Rejoy Solar Power! I am your AI Clean Energy Consultant for Chhattisgarh. How can I assist with your residential rooftop solar, PM Surya Ghar subsidy, or commercial solar installation today?";
 
       if (lower.includes("cost") || lower.includes("price") || lower.includes("quote") || lower.includes("calculator")) {
-        reply = "In Chhattisgarh, residential solar installation costs around ₹50,000–₹55,000 per kW before PM Surya Ghar subsidies. With the ₹78,000 PM Surya Ghar Govt. subsidy for a 3kW system, your net cost is approximately ₹87,000 with a payback period of just 2.5 to 3 years! Try our CSPDCL Solar Savings Calculator or request a free site survey in Raipur/Bhilai/Bilaspur.";
-      } else if (lower.includes("subsidy") || lower.includes("government") || lower.includes("pm surya ghar") || lower.includes("creda")) {
-        reply = "Under the PM Surya Ghar: Muft Bijli Yojana in Chhattisgarh, residential homeowners receive direct bank subsidies: ₹30,000 for 1kW, ₹60,000 for 2kW, and ₹78,000 for 3kW or higher systems. Rejoy Solar handles 100% of your CREDA & National Portal subsidy documentation!";
+        reply =
+          "In Chhattisgarh, residential solar installation costs around ₹50,000–₹55,000 per kW before PM Surya Ghar subsidies. With the ₹78,000 PM Surya Ghar Govt. subsidy for a 3kW system, your net cost is approximately ₹87,000 with a payback period of just 2.5 to 3 years! Try our CSPDCL Solar Savings Calculator or request a free site survey in Raipur/Bhilai/Bilaspur.";
+      } else if (
+        lower.includes("subsidy") ||
+        lower.includes("government") ||
+        lower.includes("pm surya ghar") ||
+        lower.includes("creda")
+      ) {
+        reply =
+          "Under the PM Surya Ghar: Muft Bijli Yojana in Chhattisgarh, residential homeowners receive direct bank subsidies: ₹30,000 for 1kW, ₹60,000 for 2kW, and ₹78,000 for 3kW or higher systems. Rejoy Solar handles 100% of your CREDA & National Portal subsidy documentation!";
       } else if (lower.includes("commercial") || lower.includes("industrial") || lower.includes("factory")) {
-        reply = "Rejoy Solar Power specializes in megawatt-scale industrial solar EPC, commercial rooftop plants, and CSPDCL HT net-metering across Chhattisgarh (Raipur, Bhilai, Korba, Bilaspur). Commercial projects enjoy 40% accelerated tax depreciation and up to 90% power bill reduction. Call +91 88899 88812 for a commercial site audit.";
+        reply =
+          "Rejoy Solar Power specializes in megawatt-scale industrial solar EPC, commercial rooftop plants, and CSPDCL HT net-metering across Chhattisgarh (Raipur, Bhilai, Korba, Bilaspur). Commercial projects enjoy 40% accelerated tax depreciation and up to 90% power bill reduction. Call +91 88899 88812 for a commercial site audit.";
       } else if (lower.includes("battery") || lower.includes("storage") || lower.includes("backup")) {
-        reply = "We install high-reliability LFP lithium-ion hybrid solar battery storage systems with smart CSPDCL grid sync to ensure uninterrupted 24/7 power during load shedding.";
-      } else if (lower.includes("contact") || lower.includes("whatsapp") || lower.includes("phone") || lower.includes("address")) {
-        reply = "You can reach Rejoy Solar Power directly at +91 88899 88812 or +91 93000 93000, or visit our headquarters at Tatibandh Chowk, Near AIIMS, GE Road, Raipur, Chhattisgarh 492099.";
+        reply =
+          "We install high-reliability LFP lithium-ion hybrid solar battery storage systems with smart CSPDCL grid sync to ensure uninterrupted 24/7 power during load shedding.";
+      } else if (
+        lower.includes("contact") ||
+        lower.includes("whatsapp") ||
+        lower.includes("phone") ||
+        lower.includes("address")
+      ) {
+        reply =
+          "You can reach Rejoy Solar Power directly at +91 88899 88812 or +91 93000 93000, or visit our headquarters at Tatibandh Chowk, Near AIIMS, GE Road, Raipur, Chhattisgarh 492099.";
       }
 
       return res.json({ reply, isFallback: true });
@@ -79,7 +120,8 @@ Keep answers clear, professional, structured, and helpful. Always encourage user
       },
     });
 
-    const reply = response.text || "Thank you for reaching out to Rejoy Solar Power. Our solar consultant is preparing your detailed quote.";
+    const reply =
+      response.text || "Thank you for reaching out to Rejoy Solar Power. Our solar consultant is preparing your detailed quote.";
     res.json({ reply });
   } catch (error: any) {
     console.error("Gemini Chat API Error:", error);
@@ -97,18 +139,16 @@ app.post("/api/solar-recommendation", async (req, res) => {
 
     const ai = getGeminiClient();
 
-    // Mathematical estimation defaults
     const bill = Number(billAmount) || 8000;
     const roof = Number(roofArea) || 600;
     const estUnits = unitsConsumed ? Number(unitsConsumed) : Math.round(bill / 7.5);
-    
-    // System sizing: ~1kW generates 120 units/month, needs 80 sq.ft roof
+
     const recommendedKw = Math.max(1, Math.min(Math.round((estUnits / 120) * 10) / 10, Math.floor(roof / 80)));
-    const panelsCount = Math.ceil((recommendedKw * 1000) / 540); // 540W mono-PERC panels
-    const estRoofNeeded = panelsCount * 30; // 30 sq ft per panel with spacing
-    const estAnnualGen = Math.round(recommendedKw * 1450); // 1450 kWh per kW per year
+    const panelsCount = Math.ceil((recommendedKw * 1000) / 540);
+    const estRoofNeeded = panelsCount * 30;
+    const estAnnualGen = Math.round(recommendedKw * 1450);
     const estAnnualSavings = Math.round(estAnnualGen * 8.5);
-    const estCost = Math.round(recommendedKw * 52000); // estimated local currency / USD scale
+    const estCost = Math.round(recommendedKw * 52000);
     const estSubsidy = recommendedKw <= 3 ? Math.round(estCost * 0.35) : Math.round(estCost * 0.25);
     const netCost = estCost - estSubsidy;
     const paybackYears = (netCost / estAnnualSavings).toFixed(1);
@@ -135,7 +175,8 @@ Keep the advice concise, corporate, encouraging, and technically sound.`;
     }
 
     if (!aiAnalysisText) {
-      aiAnalysisText = `• Excellent solar potential identified for your ${propertyType} property in ${city || "your region"}.\n` +
+      aiAnalysisText =
+        `• Excellent solar potential identified for your ${propertyType} property in ${city || "your region"}.\n` +
         `• A ${recommendedKw} kW grid-tied solar system with ${panelsCount} high-efficiency bifacial panels will offset up to 90% of your energy costs.\n` +
         `• Your estimated payback period is approx ${paybackYears} years, yielding 20+ years of free clean energy.`;
     }
@@ -153,7 +194,7 @@ Keep the advice concise, corporate, encouraging, and technically sound.`;
       estSubsidy,
       netInvestment: netCost,
       estAnnualSavings,
-      est25YrSavings: Math.round(estAnnualSavings * 25 * 1.03), // 3% tariff inflation
+      est25YrSavings: Math.round(estAnnualSavings * 25 * 1.03),
       paybackYears,
       timelineDays: propertyType === "Industrial" ? "14 - 21 Days" : "5 - 7 Days",
       aiAnalysis: aiAnalysisText,
@@ -163,8 +204,55 @@ Keep the advice concise, corporate, encouraging, and technically sound.`;
   }
 });
 
-// Vite & Static file handler setup
+// Guard CMS & Lead endpoints cleanly if MySQL is unavailable (except /api/cms/bootstrap which returns built-in fallback)
+app.use(["/api/cms", "/api/admin", "/api/leads", "/sitemap.xml"], (req, res, next) => {
+  if (req.baseUrl === "/api/cms" && req.path === "/bootstrap" && req.method === "GET") {
+    return next();
+  }
+  if (!isDbReady()) {
+    const dbStatus = getDbStatus();
+    if (req.baseUrl === "/sitemap.xml") {
+      res.status(503).type("text/plain").send("CMS database unavailable.");
+      return;
+    }
+    res.status(503).json({
+      error: "MySQL database is not connected. Verify DB_HOST, DB_PORT, DB_NAME, DB_USER, and DB_PASSWORD.",
+      dbStatus,
+    });
+    return;
+  }
+  next();
+});
+
+// Register CMS Public & Admin Routes
+registerAuthRoutes(app);
+registerPublicRoutes(app);
+registerAdminRoutes(app);
+
+// Handle automatic 301 redirects for renamed CMS page/blog/news slugs
+app.use(async (req, res, next) => {
+  try {
+    if (req.method !== "GET" || req.path.startsWith("/api/") || req.path.startsWith("/uploads/")) {
+      return next();
+    }
+    const redir = await resolveRedirectForPath(req.path);
+    if (redir) {
+      return res.redirect(redir.statusCode, redir.newSlug);
+    }
+    return next();
+  } catch (err) {
+    return next(err);
+  }
+});
+
+// Vite & Static file handler setup + startup initialization
 async function startServer() {
+  const dbReady = await initDatabase();
+  if (dbReady) {
+    await syncEnvAdmin();
+    await scheduleAutomaticBackups();
+  }
+
   if (process.env.NODE_ENV !== "production") {
     const vite = await createViteServer({
       server: { middlewareMode: true },
@@ -173,15 +261,42 @@ async function startServer() {
     app.use(vite.middlewares);
   } else {
     const distPath = path.join(process.cwd(), "dist");
-    app.use(express.static(distPath));
-    app.get("*", (req, res) => {
-      res.sendFile(path.join(distPath, "index.html"));
+    const indexHtmlPath = path.join(distPath, "index.html");
+    const cachedTemplate = fs.existsSync(indexHtmlPath) ? fs.readFileSync(indexHtmlPath, "utf-8") : null;
+
+    app.use(express.static(distPath, { index: false }));
+    app.get("*", async (req, res, next) => {
+      try {
+        if (cachedTemplate) {
+          const html = await injectSeoIntoHtml(cachedTemplate, req.path);
+          res.setHeader("Content-Type", "text/html; charset=utf-8");
+          res.send(html);
+        } else {
+          res.sendFile(indexHtmlPath);
+        }
+      } catch (err) {
+        next(err);
+      }
     });
   }
+
+  // Global Express error handler (prevents leaking stack traces)
+  app.use((err: any, req: express.Request, res: express.Response, _next: express.NextFunction) => {
+    console.error("[Server Error]", err?.message || err);
+    if (res.headersSent) return;
+    if (req.path.startsWith("/api/")) {
+      res.status(err?.status || 500).json({ error: "Internal server error." });
+    } else {
+      res.status(err?.status || 500).send("Internal server error.");
+    }
+  });
 
   app.listen(PORT, "0.0.0.0", () => {
     console.log(`Rejoy Solar Power Server running on http://0.0.0.0:${PORT}`);
   });
 }
 
-startServer();
+startServer().catch((err) => {
+  console.error("Fatal server startup error:", err);
+  process.exit(1);
+});

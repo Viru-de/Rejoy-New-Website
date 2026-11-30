@@ -2,43 +2,128 @@ import React, { useState } from 'react';
 import { PageType } from '../types';
 import { COMPANY_DETAILS } from '../data/solarData';
 import { RejoyLogo } from './RejoyLogo';
+import { useCMS } from '../context/CMSContext';
+import type { FooterLinkItem } from '../types/cms';
 import {
-  Sun,
   Mail,
   Phone,
   MapPin,
   Send,
   ShieldCheck,
   CheckCircle,
-  Award,
-  Globe,
   Sparkles,
   ExternalLink,
 } from 'lucide-react';
 
 interface FooterProps {
   onNavigate: (page: PageType) => void;
+  onNavigatePath?: (path: string) => void;
   onOpenQuoteModal: () => void;
   onOpenGeoModal: () => void;
 }
 
-export const Footer: React.FC<FooterProps> = ({ onNavigate, onOpenQuoteModal, onOpenGeoModal }) => {
+export const Footer: React.FC<FooterProps> = ({
+  onNavigate,
+  onNavigatePath,
+  onOpenQuoteModal,
+  onOpenGeoModal,
+}) => {
+  const { cms } = useCMS();
   const [emailInput, setEmailInput] = useState('');
   const [subscribed, setSubscribed] = useState(false);
 
-  const handleSubscribe = (e: React.FormEvent) => {
+  const handleSubscribe = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (emailInput.trim()) {
-      setSubscribed(true);
-      setEmailInput('');
-      setTimeout(() => setSubscribed(false), 5000);
+    if (!emailInput.trim()) return;
+    try {
+      await fetch('/api/leads', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          fullName: 'Newsletter Subscriber',
+          email: emailInput.trim(),
+          phone: 'N/A',
+          city: 'Chhattisgarh',
+          serviceType: 'Newsletter',
+          propertyType: 'Residential',
+          message: 'Subscribed via footer newsletter form',
+          source: 'footer_newsletter',
+        }),
+      });
+    } catch {
+      // ignore network blip on newsletter
     }
+    setSubscribed(true);
+    setEmailInput('');
+    setTimeout(() => setSubscribed(false), 5000);
   };
 
   const handleNav = (page: PageType) => {
     onNavigate(page);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
+
+  const handleLinkClick = (link: FooterLinkItem) => {
+    const url = link.url || '/';
+    if (/^https?:\/\//i.test(url) || url.startsWith('tel:') || url.startsWith('mailto:')) {
+      window.open(url, link.target || '_blank', 'noopener,noreferrer');
+      return;
+    }
+    if (onNavigatePath) {
+      onNavigatePath(url);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    } else if (link.pageKey) {
+      handleNav(link.pageKey as PageType);
+    }
+  };
+
+  const settings = cms?.settings;
+  const footer = cms?.footer;
+
+  const companyName = settings?.name || COMPANY_DETAILS.name;
+  const companyCity = settings?.city || COMPANY_DETAILS.city;
+  const companyAddress = settings?.address || COMPANY_DETAILS.address;
+  const companyPhone = settings?.phone || COMPANY_DETAILS.phone;
+  const companyPhoneRaw = (settings?.phone || COMPANY_DETAILS.phoneRaw).replace(/[^\d+]/g, '');
+  const companyEmail = settings?.email || COMPANY_DETAILS.email;
+
+  const sections = footer?.sections || [
+    {
+      id: 'services',
+      title: 'Solar Solutions & Services',
+      accentColor: '#FDB813',
+      links: [
+        { id: 's1', label: 'On-Grid Solar System', url: '/residential', pageKey: 'residential' },
+        { id: 's2', label: 'Off-Grid Solar System', url: '/solar-epc', pageKey: 'solar-epc' },
+        { id: 's3', label: 'Solar Water Heater (ETC/FPC)', url: '/residential', pageKey: 'residential' },
+        { id: 's4', label: 'Rooftop Solar Installation', url: '/residential', pageKey: 'residential' },
+        { id: 's5', label: 'Commercial Solar Plant', url: '/commercial', pageKey: 'commercial' },
+        { id: 's6', label: 'Solar Water Pump (PM KUSUM)', url: '/subsidy', pageKey: 'subsidy' },
+        { id: 's7', label: 'Solar Engineers Working & AMC', url: '/solar-epc', pageKey: 'solar-epc' },
+      ],
+    },
+    {
+      id: 'quick',
+      title: 'Quick Navigation & SEO',
+      accentColor: '#2ECC71',
+      links: [
+        { id: 'q1', label: 'About Our Company', url: '/about', pageKey: 'about' },
+        { id: 'q2', label: 'Chhattisgarh City Locations (Bhilai, Raipur, Durg...)', url: '/locations', pageKey: 'locations', highlight: true },
+        { id: 'q3', label: 'Solar Savings Calculator', url: '/calculator', pageKey: 'calculator' },
+        { id: 'q4', label: 'Government Subsidy Checker', url: '/subsidy', pageKey: 'subsidy' },
+        { id: 'q5', label: 'Blog & Clean Energy News', url: '/blog', pageKey: 'blog' },
+        { id: 'q6', label: 'Company News & Updates', url: '/news', pageKey: 'news' },
+        { id: 'q7', label: 'HTML Sitemap & Directory', url: '/sitemap', pageKey: 'sitemap' },
+        { id: 'q8', label: 'AI & LLM Knowledge Base (llms.txt)', url: '/llms', pageKey: 'llms' },
+        { id: 'q9', label: 'Client Portal & Tracker', url: 'https://erp.rejoysolarpower.com/', target: '_blank', highlight: true },
+        { id: 'q10', label: 'Privacy Policy & Compliance', url: '/privacy', pageKey: 'privacy' },
+      ],
+    },
+  ];
+
+  const socialEntries = settings?.socialLinks
+    ? Object.entries(settings.socialLinks).filter(([, href]) => href && href !== 'https://www.facebook.com/' && href !== 'https://www.instagram.com/' && href !== 'https://www.linkedin.com/' && href !== 'https://www.youtube.com/' && href !== 'https://x.com/')
+    : [];
 
   return (
     <footer className="bg-[#0B132B] text-slate-300 pt-16 pb-8 border-t border-slate-800 relative overflow-hidden">
@@ -52,185 +137,156 @@ export const Footer: React.FC<FooterProps> = ({ onNavigate, onOpenQuoteModal, on
           <div className="space-y-4">
             <div className="space-y-2">
               <div className="inline-block bg-white p-3 sm:p-3.5 rounded-2xl shadow-md border border-slate-100 max-w-[260px]">
-                <RejoyLogo variant="dark" className="h-11 sm:h-12 w-auto" />
+                <RejoyLogo
+                  variant="dark"
+                  srcOverride={footer?.footerLogoUrl || settings?.logoUrl}
+                  className="h-11 sm:h-12 w-auto"
+                />
               </div>
               <div className="pt-1 flex items-center gap-2">
                 <span className="px-2 py-0.5 text-[9px] font-black uppercase bg-[#2ECC71]/20 text-[#2ECC71] border border-[#2ECC71]/40 rounded-full inline-block">
-                  CREDA Approved Solar EPC
+                  {footer?.badgeText || 'CREDA Approved Solar EPC'}
                 </span>
                 <span className="text-[10px] text-slate-400 font-bold uppercase tracking-wider">
-                  {COMPANY_DETAILS.city}, CG
+                  {companyCity}, CG
                 </span>
               </div>
             </div>
 
             <p className="text-sm text-slate-400 leading-relaxed">
-              Empowering residential homes, commercial estates, and megawatt industrial plants with smart solar technology, tier-1 hardware, and 25-year performance security.
+              {footer?.companyIntro ||
+                'Empowering residential homes, commercial estates, and megawatt industrial plants with smart solar technology, tier-1 hardware, and 25-year performance security.'}
             </p>
 
             <div className="space-y-2 text-xs text-slate-400 pt-2">
               <div className="flex items-start gap-2">
                 <MapPin className="w-4 h-4 text-[#FDB813] shrink-0 mt-0.5" />
-                <span>{COMPANY_DETAILS.address}</span>
+                <span>{companyAddress}</span>
               </div>
               <div className="flex items-center gap-2">
                 <Phone className="w-4 h-4 text-[#2ECC71] shrink-0" />
-                <a href={`tel:${COMPANY_DETAILS.phoneRaw}`} className="hover:text-white transition">
-                  {COMPANY_DETAILS.phone}
+                <a href={`tel:${companyPhoneRaw}`} className="hover:text-white transition">
+                  {companyPhone}
                 </a>
               </div>
               <div className="flex items-center gap-2">
                 <Mail className="w-4 h-4 text-sky-400 shrink-0" />
-                <a href={`mailto:${COMPANY_DETAILS.email}`} className="hover:text-white transition">
-                  {COMPANY_DETAILS.email}
+                <a href={`mailto:${companyEmail}`} className="hover:text-white transition">
+                  {companyEmail}
                 </a>
               </div>
             </div>
 
             <div className="pt-2 flex items-center gap-2 text-xs font-semibold text-emerald-400">
               <ShieldCheck className="w-4 h-4" />
-              <span>ISO 9001:2025 Certified Solar EPC</span>
+              <span>{footer?.isoText || 'ISO 9001:2025 Certified Solar EPC'}</span>
             </div>
+
+            {socialEntries.length > 0 && (
+              <div className="flex flex-wrap gap-2 pt-1">
+                {socialEntries.map(([network, href]) => (
+                  <a
+                    key={network}
+                    href={href}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-[11px] uppercase font-bold text-slate-400 hover:text-[#FDB813] transition"
+                  >
+                    {network}
+                  </a>
+                ))}
+              </div>
+            )}
           </div>
 
-          {/* Column 2: Services & Solutions */}
-          <div className="space-y-4">
-            <h4 className="text-sm font-bold text-white uppercase tracking-wider font-poppins border-l-2 border-[#FDB813] pl-2.5">
-              Solar Solutions & Services
-            </h4>
-            <ul className="space-y-2 text-xs text-slate-400">
-              <li>
-                <button onClick={() => handleNav('residential')} className="hover:text-[#FDB813] transition flex items-center gap-1.5">
-                  On-Grid Solar System
-                </button>
-              </li>
-              <li>
-                <button onClick={() => handleNav('solar-epc')} className="hover:text-[#FDB813] transition flex items-center gap-1.5">
-                  Off-Grid Solar System
-                </button>
-              </li>
-              <li>
-                <button onClick={() => handleNav('residential')} className="hover:text-[#FDB813] transition flex items-center gap-1.5">
-                  Solar Water Heater (ETC/FPC)
-                </button>
-              </li>
-              <li>
-                <button onClick={() => handleNav('residential')} className="hover:text-[#FDB813] transition flex items-center gap-1.5">
-                  Rooftop Solar Installation
-                </button>
-              </li>
-              <li>
-                <button onClick={() => handleNav('commercial')} className="hover:text-[#FDB813] transition flex items-center gap-1.5">
-                  Commercial Solar Plant
-                </button>
-              </li>
-              <li>
-                <button onClick={() => handleNav('subsidy')} className="hover:text-[#FDB813] transition flex items-center gap-1.5">
-                  Solar Water Pump (PM KUSUM)
-                </button>
-              </li>
-              <li>
-                <button onClick={() => handleNav('solar-epc')} className="hover:text-[#FDB813] transition flex items-center gap-1.5">
-                  Solar Engineers Working & AMC
-                </button>
-              </li>
-            </ul>
-          </div>
-
-          {/* Column 3: Quick Navigation */}
-          <div className="space-y-4">
-            <h4 className="text-sm font-bold text-white uppercase tracking-wider font-poppins border-l-2 border-[#2ECC71] pl-2.5">
-              Quick Navigation & SEO
-            </h4>
-            <ul className="space-y-2.5 text-xs text-slate-400">
-              <li>
-                <button onClick={() => handleNav('about')} className="hover:text-white transition">
-                  About Our Company
-                </button>
-              </li>
-              <li>
-                <button onClick={() => handleNav('locations')} className="hover:text-[#FDB813] transition font-bold text-emerald-400">
-                  Chhattisgarh City Locations (Bhilai, Raipur, Durg...)
-                </button>
-              </li>
-              <li>
-                <button onClick={() => handleNav('calculator')} className="hover:text-white transition flex items-center gap-1">
-                  Solar Savings Calculator
-                </button>
-              </li>
-              <li>
-                <button onClick={() => handleNav('subsidy')} className="hover:text-white transition flex items-center gap-1">
-                  Government Subsidy Checker
-                </button>
-              </li>
-              <li>
-                <button onClick={() => handleNav('sitemap')} className="hover:text-white transition">
-                  HTML Sitemap & Directory
-                </button>
-              </li>
-              <li>
-                <button onClick={() => handleNav('llms')} className="hover:text-white transition flex items-center gap-1">
-                  AI & LLM Knowledge Base (llms.txt)
-                </button>
-              </li>
-              <li>
-                <a
-                  href="https://erp.rejoysolarpower.com/"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="hover:text-[#FDB813] transition flex items-center gap-1.5 text-sky-300 font-semibold"
-                >
-                  Client Portal & Tracker
-                  <ExternalLink className="w-3 h-3 text-sky-400" />
-                </a>
-              </li>
-              <li>
-                <button onClick={() => handleNav('privacy')} className="hover:text-white transition">
-                  Privacy Policy & Compliance
-                </button>
-              </li>
-            </ul>
-          </div>
+          {/* Dynamic Footer Columns (Columns 2 & 3 by default) */}
+          {sections.slice(0, 2).map((col) => (
+            <div key={col.id} className="space-y-4">
+              <h4
+                className="text-sm font-bold text-white uppercase tracking-wider font-poppins border-l-2 pl-2.5"
+                style={{ borderColor: col.accentColor || '#FDB813' }}
+              >
+                {col.title}
+              </h4>
+              <ul className="space-y-2 text-xs text-slate-400">
+                {col.links.map((link) => {
+                  const isExternal = /^https?:\/\//i.test(link.url);
+                  if (isExternal) {
+                    return (
+                      <li key={link.id}>
+                        <a
+                          href={link.url}
+                          target={link.target || '_blank'}
+                          rel="noopener noreferrer"
+                          className={`hover:text-[#FDB813] transition flex items-center gap-1.5 ${
+                            link.highlight ? 'text-sky-300 font-semibold' : ''
+                          }`}
+                        >
+                          <span>{link.label}</span>
+                          <ExternalLink className="w-3 h-3 text-sky-400" />
+                        </a>
+                      </li>
+                    );
+                  }
+                  return (
+                    <li key={link.id}>
+                      <button
+                        onClick={() => handleLinkClick(link)}
+                        className={`hover:text-[#FDB813] transition text-left ${
+                          link.highlight ? 'font-bold text-emerald-400' : ''
+                        }`}
+                      >
+                        {link.label}
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          ))}
 
           {/* Column 4: Newsletter & AI Indexing */}
           <div className="space-y-4">
             <h4 className="text-sm font-bold text-white uppercase tracking-wider font-poppins border-l-2 border-sky-400 pl-2.5">
-              Clean Energy Insights
+              {footer?.newsletterTitle || 'Clean Energy Insights'}
             </h4>
             <p className="text-xs text-slate-400 leading-relaxed">
-              Subscribe to our monthly newsletter for government subsidy updates, solar tech breakthroughs, and tariff forecasts.
+              {footer?.newsletterDescription ||
+                'Subscribe to our monthly newsletter for government subsidy updates, solar tech breakthroughs, and tariff forecasts.'}
             </p>
 
-            <form onSubmit={handleSubscribe} className="space-y-2">
-              <div className="relative">
-                <input
-                  type="email"
-                  value={emailInput}
-                  onChange={(e) => setEmailInput(e.target.value)}
-                  placeholder="Enter your work email"
-                  required
-                  className="w-full pl-3 pr-10 py-2.5 rounded-xl bg-slate-900 border border-slate-700 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-[#FDB813] transition"
-                />
-                <button
-                  type="submit"
-                  className="absolute right-1 top-1 bottom-1 px-3 rounded-lg bg-[#0B4F6C] hover:bg-[#083c53] text-white flex items-center justify-center transition"
-                >
-                  <Send className="w-3.5 h-3.5" />
-                </button>
-              </div>
-              {subscribed && (
-                <p className="text-[11px] text-emerald-400 flex items-center gap-1">
-                  <CheckCircle className="w-3 h-3" /> Thank you for subscribing!
-                </p>
-              )}
-            </form>
+            {(footer?.newsletterEnabled ?? true) && (
+              <form onSubmit={handleSubscribe} className="space-y-2">
+                <div className="relative">
+                  <input
+                    type="email"
+                    value={emailInput}
+                    onChange={(e) => setEmailInput(e.target.value)}
+                    placeholder="Enter your work email"
+                    required
+                    className="w-full pl-3 pr-10 py-2.5 rounded-xl bg-slate-900 border border-slate-700 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-[#FDB813] transition"
+                  />
+                  <button
+                    type="submit"
+                    className="absolute right-1 top-1 bottom-1 px-3 rounded-lg bg-[#0B4F6C] hover:bg-[#083c53] text-white flex items-center justify-center transition"
+                  >
+                    <Send className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+                {subscribed && (
+                  <p className="text-[11px] text-emerald-400 flex items-center gap-1">
+                    <CheckCircle className="w-3 h-3" /> Thank you for subscribing!
+                  </p>
+                )}
+              </form>
+            )}
 
             <div className="pt-3 space-y-2">
               <button
                 onClick={onOpenQuoteModal}
                 className="w-full py-2.5 rounded-xl bg-gradient-to-r from-[#FDB813] to-amber-500 hover:from-amber-400 hover:to-amber-500 text-slate-950 font-bold text-xs uppercase tracking-wider shadow-md transition"
               >
-                Schedule Free Site Survey
+                {footer?.ctaButtonText || 'Schedule Free Site Survey'}
               </button>
 
               <button
@@ -247,7 +303,7 @@ export const Footer: React.FC<FooterProps> = ({ onNavigate, onOpenQuoteModal, on
         {/* Bottom Footer Credits */}
         <div className="pt-8 flex flex-col md:flex-row items-center justify-between gap-4 text-xs text-slate-500">
           <p>
-            © {new Date().getFullYear()} {COMPANY_DETAILS.name}. All rights reserved.
+            © {new Date().getFullYear()} {footer?.copyrightText || `${companyName}. All rights reserved.`}
           </p>
 
           <p className="text-slate-400 font-medium text-center">
@@ -264,7 +320,11 @@ export const Footer: React.FC<FooterProps> = ({ onNavigate, onOpenQuoteModal, on
 
           <div className="flex flex-wrap items-center justify-center gap-3">
             <button onClick={() => handleNav('privacy')} className="hover:text-slate-300 transition">
-              Privacy Policy
+              {footer?.privacyLabel || 'Privacy Policy'}
+            </button>
+            <span>•</span>
+            <button onClick={() => handleNav('terms')} className="hover:text-slate-300 transition">
+              {footer?.termsLabel || 'Terms & Conditions'}
             </button>
             <span>•</span>
             <button onClick={() => handleNav('sitemap')} className="hover:text-slate-300 transition">

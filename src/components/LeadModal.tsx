@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { X, CheckCircle2, Phone, MessageCircle, Sparkles } from 'lucide-react';
 import { COMPANY_DETAILS } from '../data/solarData';
 import { RejoyLogo } from './RejoyLogo';
+import { useCMS } from '../context/CMSContext';
 
 interface LeadModalProps {
   isOpen: boolean;
@@ -10,22 +11,58 @@ interface LeadModalProps {
 }
 
 export const LeadModal: React.FC<LeadModalProps> = ({ isOpen, onClose }) => {
+  const { cms } = useCMS();
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
   const [address, setAddress] = useState('');
   const [propertyType, setPropertyType] = useState('Residential');
   const [submitted, setSubmitted] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [errorMsg, setErrorMsg] = useState('');
 
   if (!isOpen) return null;
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const companyPhoneRaw = (cms?.settings?.phone || COMPANY_DETAILS.phoneRaw).replace(/[^\d+]/g, '');
+  const companyWhatsappRaw = (cms?.settings?.whatsapp || COMPANY_DETAILS.whatsappRaw).replace(/[^\d]/g, '');
+
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setSubmitted(true);
-    setTimeout(() => {
-      setSubmitted(false);
-      onClose();
-    }, 4000);
+    setErrorMsg('');
+    setSubmitting(true);
+    try {
+      const res = await fetch('/api/leads', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          fullName,
+          email,
+          phone,
+          city: address,
+          serviceType: propertyType,
+          propertyType,
+          message: `Lead modal quote request for ${address}`,
+          source: 'quote_modal',
+        }),
+      });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        throw new Error(data.error || 'Failed to submit inquiry.');
+      }
+      setSubmitted(true);
+      setTimeout(() => {
+        setSubmitted(false);
+        setFullName('');
+        setEmail('');
+        setPhone('');
+        setAddress('');
+        onClose();
+      }, 4000);
+    } catch (err: any) {
+      setErrorMsg(err.message || 'Unable to submit inquiry. Please try again.');
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -142,18 +179,23 @@ export const LeadModal: React.FC<LeadModalProps> = ({ isOpen, onClose }) => {
               </select>
             </div>
 
+            {errorMsg && (
+              <p className="text-xs font-semibold text-red-500">{errorMsg}</p>
+            )}
+
             <button
               type="submit"
-              className="w-full py-3 rounded-xl bg-gradient-to-r from-[#0B4F6C] via-[#0B132B] to-[#2ECC71] text-white font-bold text-xs uppercase tracking-wider shadow-lg hover:scale-[1.02] transition"
+              disabled={submitting}
+              className="w-full py-3 rounded-xl bg-gradient-to-r from-[#0B4F6C] via-[#0B132B] to-[#2ECC71] text-white font-bold text-xs uppercase tracking-wider shadow-lg hover:scale-[1.02] transition disabled:opacity-60"
             >
-              Submit Inquiry & Get Free Quote
+              {submitting ? 'Submitting Inquiry...' : 'Submit Inquiry & Get Free Quote'}
             </button>
 
             <div className="pt-2 flex items-center justify-between text-[11px] text-slate-500">
-              <a href={`tel:${COMPANY_DETAILS.phoneRaw}`} className="hover:text-[#0B4F6C] flex items-center gap-1">
+              <a href={`tel:${companyPhoneRaw}`} className="hover:text-[#0B4F6C] flex items-center gap-1">
                 <Phone className="w-3 h-3 text-[#2ECC71]" /> Direct Call
               </a>
-              <a href={`https://wa.me/${COMPANY_DETAILS.whatsappRaw}`} target="_blank" rel="noreferrer" className="hover:text-emerald-500 flex items-center gap-1">
+              <a href={`https://wa.me/${companyWhatsappRaw}`} target="_blank" rel="noreferrer" className="hover:text-emerald-500 flex items-center gap-1">
                 <MessageCircle className="w-3 h-3 text-emerald-500" /> WhatsApp Direct
               </a>
             </div>

@@ -10,9 +10,11 @@ export type PageType =
   | 'projects'
   | 'gallery'
   | 'blog'
+  | 'news'
   | 'faq'
   | 'contact'
   | 'privacy'
+  | 'terms'
   | 'locations'
   | 'sitemap'
   | 'llms';

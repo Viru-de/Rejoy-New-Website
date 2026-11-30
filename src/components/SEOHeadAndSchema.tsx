@@ -1,14 +1,20 @@
 import React, { useEffect } from 'react';
 import { PageType } from '../types';
 import { COMPANY_DETAILS, FAQ_DATA } from '../data/solarData';
+import { useCMS } from '../context/CMSContext';
 
 interface SEOHeadAndSchemaProps {
   currentPage: PageType;
+  currentPath?: string;
 }
 
-export const SEOHeadAndSchema: React.FC<SEOHeadAndSchemaProps> = ({ currentPage }) => {
+export const SEOHeadAndSchema: React.FC<SEOHeadAndSchemaProps> = ({
+  currentPage,
+  currentPath = '/',
+}) => {
+  const { cms } = useCMS();
+
   useEffect(() => {
-    // Dynamic Page Titles & Descriptions with Chhattisgarh, CREDA & PM Surya Ghar Location Keywords
     const titleMap: Record<PageType, string> = {
       home: 'Rejoy Solar Power | Best CREDA Approved Solar Rooftop Company in Chhattisgarh (Bhilai, Raipur, Durg)',
       about: 'About Rejoy Solar Power | CREDA Registered Clean Energy Engineers in Chhattisgarh',
@@ -21,9 +27,11 @@ export const SEOHeadAndSchema: React.FC<SEOHeadAndSchemaProps> = ({ currentPage 
       projects: 'Solar Projects & Case Studies in Chhattisgarh | Bhilai Raipur Bilaspur Korba',
       gallery: 'Solar Installation Drone Photo Gallery | Rejoy Solar Power Chhattisgarh',
       blog: 'Chhattisgarh Clean Energy Blog & 2026 PM Surya Ghar Subsidy Guide',
+      news: 'News & Announcements | Rejoy Solar Power Chhattisgarh',
       faq: 'Chhattisgarh Solar FAQs, CSPDCL Net Metering & CREDA Approvals',
       contact: 'Contact Rejoy Solar Power Risali Bhilai | Schedule Free Site Visit in Chhattisgarh',
       privacy: 'Privacy Policy & Data Security | Rejoy Solar Power Chhattisgarh',
+      terms: 'Terms & Conditions | Rejoy Solar Power Private Limited',
       locations: 'Solar System Installation Locations in Chhattisgarh | Bhilai, Raipur, Durg, Bilaspur, Korba',
       sitemap: 'Sitemap & Navigation Index | Rejoy Solar Power Chhattisgarh',
       llms: 'AI Search Knowledge Index & Generative Engine Optimization (llms.txt) | Rejoy Solar',
@@ -41,32 +49,67 @@ export const SEOHeadAndSchema: React.FC<SEOHeadAndSchemaProps> = ({ currentPage 
       projects: 'Explore completed solar rooftop installations in Bhilai, Durg, Raipur, Bilaspur, Korba, and Rajnandgaon.',
       gallery: 'High-definition aerial drone photography of completed residential and commercial solar rooftops in Chhattisgarh.',
       blog: 'Stay updated with CSPDCL electricity tariffs, CREDA solar policy changes, and PM Surya Ghar application tutorials.',
+      news: 'Latest company milestones, CREDA subsidy camps, and clean energy announcements across Chhattisgarh.',
       faq: 'Expert answers on solar cost in Chhattisgarh, CSPDCL net meter approval timeline, and 25-year panel performance warranties.',
       contact: `Get in touch with Rejoy Solar engineers in Risali Bhilai. Call ${COMPANY_DETAILS.phone} or book a free site survey anywhere in Chhattisgarh.`,
       privacy: 'Privacy policy and data compliance terms for Rejoy Solar Power Pvt. Ltd. Chhattisgarh.',
+      terms: 'Service terms, solar EPC warranties, and PM Surya Ghar subsidy guidelines for Rejoy Solar Power customers.',
       locations: 'Explore solar rooftop installation services in Bhilai, Durg, Raipur, Bilaspur, Korba, Rajnandgaon, Jagdalpur, and Raigarh in Chhattisgarh.',
       sitemap: 'Full HTML sitemap and page directory for Rejoy Solar Power Pvt. Ltd., Chhattisgarh.',
       llms: 'Generative Engine Optimization (GEO) knowledge manifest and machine-readable llms.txt specs for AI search engines.',
     };
 
-    document.title = titleMap[currentPage] || titleMap.home;
+    const normPath = currentPath === '' ? '/' : currentPath.toLowerCase();
+    const matchedCmsSeo =
+      cms?.seoList?.find((s) => s.slug.toLowerCase() === normPath) ||
+      cms?.pages?.find((p) => p.pageKey === currentPage)?.seo;
 
-    const metaDesc = document.querySelector('meta[name="description"]');
-    if (metaDesc) {
-      metaDesc.setAttribute('content', descMap[currentPage] || descMap.home);
+    const title = matchedCmsSeo?.seoTitle || titleMap[currentPage] || titleMap.home;
+    const description = matchedCmsSeo?.metaDescription || descMap[currentPage] || descMap.home;
+    const keywords = matchedCmsSeo?.focusKeywords;
+    const canonical = matchedCmsSeo?.canonicalUrl;
+    const robots = matchedCmsSeo?.robots || 'index, follow';
+
+    document.title = title;
+
+    const updateMeta = (selector: string, content?: string) => {
+      if (!content) return;
+      const el = document.querySelector(selector);
+      if (el) el.setAttribute('content', content);
+    };
+
+    updateMeta('meta[name="description"]', description);
+    updateMeta('meta[name="keywords"]', keywords);
+    updateMeta('meta[name="robots"]', robots);
+    updateMeta('meta[property="og:title"]', matchedCmsSeo?.ogTitle || title);
+    updateMeta('meta[property="og:description"]', matchedCmsSeo?.ogDescription || description);
+    updateMeta('meta[property="og:image"]', matchedCmsSeo?.ogImage);
+
+    const canonicalEl = document.querySelector('link[rel="canonical"]');
+    if (canonicalEl && canonical) {
+      canonicalEl.setAttribute('href', canonical);
     }
-  }, [currentPage]);
+  }, [currentPage, currentPath, cms]);
 
-  // JSON-LD Structured Data Schemas
+  const settings = cms?.settings;
+  const companyName = settings?.name || COMPANY_DETAILS.name;
+  const logoUrl = settings?.logoUrl || 'https://erp.rejoysolarpower.com/logo-dark.png';
+  const phone = settings?.phone || COMPANY_DETAILS.phone;
+  const email = settings?.email || COMPANY_DETAILS.email;
+  const address = settings?.address || COMPANY_DETAILS.address;
+  const city = settings?.city || COMPANY_DETAILS.city;
+  const state = settings?.state || COMPANY_DETAILS.state;
+  const pincode = settings?.pincode || COMPANY_DETAILS.pincode;
+
   const organizationSchema = {
     '@context': 'https://schema.org',
     '@type': 'Organization',
-    name: COMPANY_DETAILS.name,
+    name: companyName,
     url: 'https://rejoysolarpower.in',
-    logo: 'https://erp.rejoysolarpower.com/logo-dark.png',
+    logo: logoUrl,
     contactPoint: {
       '@type': 'ContactPoint',
-      telephone: COMPANY_DETAILS.phone,
+      telephone: phone,
       contactType: 'customer service',
       areaServed: ['Chhattisgarh', 'India'],
       availableLanguage: ['English', 'Hindi'],
@@ -76,16 +119,16 @@ export const SEOHeadAndSchema: React.FC<SEOHeadAndSchemaProps> = ({ currentPage 
   const solarContractorSchema = {
     '@context': 'https://schema.org',
     '@type': 'SolarEnergyContractor',
-    name: COMPANY_DETAILS.name,
-    image: 'https://erp.rejoysolarpower.com/logo-dark.png',
-    telephone: COMPANY_DETAILS.phone,
-    email: COMPANY_DETAILS.email,
+    name: companyName,
+    image: logoUrl,
+    telephone: phone,
+    email,
     address: {
       '@type': 'PostalAddress',
-      streetAddress: COMPANY_DETAILS.address,
-      addressLocality: COMPANY_DETAILS.city,
-      addressRegion: COMPANY_DETAILS.state,
-      postalCode: COMPANY_DETAILS.pincode,
+      streetAddress: address,
+      addressLocality: city,
+      addressRegion: state,
+      postalCode: pincode,
       addressCountry: 'IN',
     },
     geo: {
@@ -105,29 +148,6 @@ export const SEOHeadAndSchema: React.FC<SEOHeadAndSchemaProps> = ({ currentPage 
       'Ambikapur',
       'Dhamtari',
       'Mahasamund',
-      'Janjgir-Champa',
-      'Kabirdham (Kawardha)',
-      'Kanker',
-      'Kondagaon',
-      'Narayanpur',
-      'Dantewada',
-      'Sukma',
-      'Bijapur',
-      'Koriya (Baikunthpur)',
-      'Manendragarh-Chirmiri-Bharatpur',
-      'Surajpur',
-      'Balrampur',
-      'Gariaband',
-      'Balod',
-      'Bemetara',
-      'Baloda Bazar',
-      'Khairagarh',
-      'Sarangarh-Bilaigarh',
-      'Mohla-Manpur',
-      'Sakti',
-      'Mungeli',
-      'Gaurela-Pendra-Marwahi',
-      'Jashpur',
       'Chhattisgarh',
     ],
     priceRange: '₹₹₹',
@@ -142,7 +162,7 @@ export const SEOHeadAndSchema: React.FC<SEOHeadAndSchemaProps> = ({ currentPage 
   const websiteSchema = {
     '@context': 'https://schema.org',
     '@type': 'WebSite',
-    name: COMPANY_DETAILS.name,
+    name: companyName,
     url: 'https://rejoysolarpower.in',
     potentialAction: {
       '@type': 'SearchAction',
@@ -164,11 +184,34 @@ export const SEOHeadAndSchema: React.FC<SEOHeadAndSchemaProps> = ({ currentPage 
     })),
   };
 
+  const breadcrumbSchema = {
+    '@context': 'https://schema.org',
+    '@type': 'BreadcrumbList',
+    itemListElement: [
+      {
+        '@type': 'ListItem',
+        position: 1,
+        name: 'Home',
+        item: 'https://rejoysolarpower.in/',
+      },
+      ...(currentPath && currentPath !== '/'
+        ? [
+            {
+              '@type': 'ListItem',
+              position: 2,
+              name: currentPage.toUpperCase(),
+              item: `https://rejoysolarpower.in${currentPath}`,
+            },
+          ]
+        : []),
+    ],
+  };
+
   return (
     <script
       type="application/ld+json"
       dangerouslySetInnerHTML={{
-        __html: JSON.stringify([organizationSchema, solarContractorSchema, websiteSchema, faqSchema]),
+        __html: JSON.stringify([organizationSchema, solarContractorSchema, websiteSchema, faqSchema, breadcrumbSchema]),
       }}
     />
   );
