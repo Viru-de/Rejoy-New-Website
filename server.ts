@@ -2,7 +2,6 @@ import "./server/env.js";
 import express from "express";
 import fs from "node:fs";
 import path from "node:path";
-import { createServer as createViteServer } from "vite";
 import { GoogleGenAI } from "@google/genai";
 
 import { execute, getDbStatus, initDatabase, isDbReady, UPLOADS_DIR } from "./server/db.js";
@@ -15,9 +14,75 @@ import { scheduleAutomaticBackups } from "./server/backupService.js";
 const app = express();
 const PORT = Number(process.env.PORT) || 3000;
 
+const runningCompiledBundle =
+  (typeof __filename !== "undefined" && __filename.endsWith(".cjs")) ||
+  path.basename(process.argv[1] || "").endsWith(".cjs");
+const isProduction =
+  process.env.NODE_ENV === "production" ||
+  (runningCompiledBundle && process.env.NODE_ENV !== "development");
+
+function resolveBuildId(): string {
+  if (process.env.REJOY_BUILD_ID) return process.env.REJOY_BUILD_ID;
+  if (runningCompiledBundle && typeof __filename !== "undefined") {
+    try {
+      return `bundle-${fs.statSync(__filename).mtime.toISOString()}`;
+    } catch {
+      return "bundle-unknown";
+    }
+  }
+  return "dev-tsx";
+}
+
+const SERVER_BUILD_ID = resolveBuildId();
+
+function resolveDistDir(): string {
+  const candidates = [
+    path.join(process.cwd(), "dist"),
+    ...(typeof __dirname !== "undefined" ? [__dirname, path.resolve(__dirname, "..", "dist")] : []),
+  ];
+  for (const dir of candidates) {
+    if (fs.existsSync(path.join(dir, "index.html"))) {
+      return dir;
+    }
+  }
+  return path.join(process.cwd(), "dist");
+}
+
 app.set("trust proxy", 1);
 app.use(express.json({ limit: "10mb" }));
 app.use(express.urlencoded({ extended: true, limit: "10mb" }));
+
+// Safe /api HTTP diagnostics (logs path, matched route, status, Content-Type, DB status & build ID; never logs secrets)
+app.use("/api", (req, res, next) => {
+  res.setHeader("X-Rejoy-Server", "express");
+  res.setHeader("X-Rejoy-Build", SERVER_BUILD_ID);
+  const cleanPath = (req.originalUrl || req.url || "").split("?")[0];
+  res.on("finish", () => {
+    const contentType = String(res.getHeader("content-type") || "unset");
+    const isJson = contentType.toLowerCase().includes("application/json");
+    const routePath = req.route?.path ? String(req.route.path) : "";
+    const matchedRoute = routePath
+      ? routePath.startsWith("/api")
+        ? routePath
+        : `/api/admin${routePath}`
+      : res.statusCode === 404
+        ? "unmatched(/api 404)"
+        : "middleware-guard";
+
+    if (
+      cleanPath.startsWith("/api/admin/auth") ||
+      cleanPath === "/api/cms/bootstrap" ||
+      cleanPath === "/api/health" ||
+      !isJson ||
+      res.statusCode >= 500
+    ) {
+      console.info(
+        `[API Diag] ${req.method} ${cleanPath} | matched=${matchedRoute} | status=${res.statusCode} | contentType=${contentType} | dbReady=${isDbReady()} | build=${SERVER_BUILD_ID}`
+      );
+    }
+  });
+  next();
+});
 
 // Serve uploaded CMS media files with strict security headers
 app.use(
@@ -54,6 +119,9 @@ const getGeminiClient = () => {
 app.get("/api/health", (_req, res) => {
   res.json({
     status: "ok",
+    buildId: SERVER_BUILD_ID,
+    mode: isProduction ? "production" : "development",
+    routesRegistered: true,
     hasGeminiKey: !!process.env.GEMINI_API_KEY && process.env.GEMINI_API_KEY !== "MY_GEMINI_API_KEY",
     db: getDbStatus(),
     timestamp: new Date().toISOString(),
@@ -276,10 +344,70 @@ app.use(async (req, res, next) => {
   }
 });
 
+function collectRegisteredApiRoutes(expressApp: express.Express): string[] {
+  const routes: string[] = [];
+  const stack: any[] = (expressApp as any)?._router?.stack || [];
+  for (const layer of stack) {
+    if (layer?.route?.path) {
+      const p = String(layer.route.path);
+      if (p.startsWith("/api") || p === "/sitemap.xml") {
+        const methods = Object.keys(layer.route.methods || {})
+          .filter((m) => layer.route.methods[m])
+          .map((m) => m.toUpperCase())
+          .join(",");
+        routes.push(`${methods || "USE"} ${p}`);
+      }
+    } else if (layer?.name === "router" && layer?.handle?.stack) {
+      const mountMatch = String(layer.regexp || "").match(/\\\/([a-zA-Z0-9_/-]+)\\\//);
+      const prefix = mountMatch ? `/${mountMatch[1].replace(/\\\//g, "/")}` : "/api/admin";
+      for (const sub of layer.handle.stack) {
+        if (sub?.route?.path) {
+          const methods = Object.keys(sub.route.methods || {})
+            .filter((m) => sub.route.methods[m])
+            .map((m) => m.toUpperCase())
+            .join(",");
+          routes.push(`${methods || "USE"} ${prefix}${sub.route.path}`);
+        }
+      }
+    }
+  }
+  return routes;
+}
+
 // Vite & Static file handler setup + startup initialization
 async function startServer() {
+  const distPath = resolveDistDir();
+  const indexHtmlPath = path.join(distPath, "index.html");
+  console.info("[Startup] Server configuration:", {
+    buildId: SERVER_BUILD_ID,
+    nodeEnv: process.env.NODE_ENV || "unset",
+    productionMode: isProduction,
+    runningCompiledBundle,
+    port: PORT,
+    distExists: fs.existsSync(distPath),
+    indexHtmlExists: fs.existsSync(indexHtmlPath),
+  });
+
   logProvisionEnvDiagnostics("startup");
   const dbReady = await initDatabase();
+  const dbDiag = getDbStatus();
+  console.info("[Startup] Database connectivity:", {
+    dialect: dbDiag.dialect,
+    configured: dbDiag.configured,
+    connected: dbDiag.connected,
+    errorCode: dbDiag.errorCode,
+    hasError: Boolean(dbDiag.error),
+  });
+
+  const apiRoutes = collectRegisteredApiRoutes(app);
+  console.info("[Startup] API route registration:", {
+    totalApiRoutes: apiRoutes.length,
+    hasCmsBootstrapRoute: apiRoutes.some((r) => r.includes("/api/cms/bootstrap")),
+    hasProvisionStatusRoute: apiRoutes.some((r) => r.includes("/api/admin/auth/provision-status")),
+    hasProvisionRoute: apiRoutes.some((r) => r.includes("/api/admin/auth/provision") && r.startsWith("POST")),
+    hasHealthRoute: apiRoutes.some((r) => r.includes("/api/health")),
+  });
+
   if (dbReady) {
     const provision = await syncEnvAdmin();
     if (provision.status === "error") {
@@ -290,19 +418,22 @@ async function startServer() {
     console.warn("[Startup] Skipping Super Admin provisioning because MySQL is not connected.");
   }
 
-  if (process.env.NODE_ENV !== "production") {
+  if (!isProduction) {
+    const { createServer: createViteServer } = await import("vite");
     const vite = await createViteServer({
       server: { middlewareMode: true },
       appType: "spa",
     });
     app.use(vite.middlewares);
   } else {
-    const distPath = path.join(process.cwd(), "dist");
-    const indexHtmlPath = path.join(distPath, "index.html");
     const cachedTemplate = fs.existsSync(indexHtmlPath) ? fs.readFileSync(indexHtmlPath, "utf-8") : null;
 
     app.use(express.static(distPath, { index: false }));
     app.get("*", async (req, res, next) => {
+      if ((req.originalUrl || req.path).startsWith("/api")) {
+        res.status(404).json({ error: "API endpoint not found." });
+        return;
+      }
       try {
         if (cachedTemplate) {
           const html = await injectSeoIntoHtml(cachedTemplate, req.path);
@@ -317,19 +448,40 @@ async function startServer() {
     });
   }
 
-  // Global Express error handler (prevents leaking stack traces)
+  // Global Express error handler (separates DB errors & never leaks stack traces or returns HTML on /api errors)
+  const DB_ERROR_CODES = new Set([
+    "ECONNREFUSED",
+    "ETIMEDOUT",
+    "ENOTFOUND",
+    "EHOSTUNREACH",
+    "PROTOCOL_CONNECTION_LOST",
+    "ER_ACCESS_DENIED_ERROR",
+    "ER_BAD_DB_ERROR",
+    "ER_NO_SUCH_TABLE",
+    "ER_CON_COUNT_ERROR",
+  ]);
   app.use((err: any, req: express.Request, res: express.Response, _next: express.NextFunction) => {
-    console.error("[Server Error]", err?.message || err);
+    const errCode = typeof err?.code === "string" ? err.code : "";
+    const isDbError = DB_ERROR_CODES.has(errCode) || errCode.startsWith("ER_");
+    console.error("[Server Error]", errCode || err?.status || "ERR", isDbError ? "Database error" : err?.message || "Unknown error");
     if (res.headersSent) return;
-    if (req.path.startsWith("/api/")) {
-      res.status(err?.status || 500).json({ error: "Internal server error." });
+    if ((req.originalUrl || req.path).startsWith("/api")) {
+      if (isDbError) {
+        res.status(503).json({
+          error: "Database service unavailable. Verify MySQL connectivity and schema.",
+          errorCode: errCode || "DB_ERROR",
+          dbStatus: getDbStatus(),
+        });
+      } else {
+        res.status(err?.status || 500).json({ error: "Internal server error." });
+      }
     } else {
       res.status(err?.status || 500).send("Internal server error.");
     }
   });
 
   app.listen(PORT, "0.0.0.0", () => {
-    console.log(`Rejoy Solar Power Server running on http://0.0.0.0:${PORT}`);
+    console.log(`Rejoy Solar Power Server running on http://0.0.0.0:${PORT} (${isProduction ? "production" : "development"})`);
   });
 }
 

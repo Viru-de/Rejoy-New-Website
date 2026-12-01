@@ -22,8 +22,18 @@ export function registerPublicRoutes(app: Express): void {
         res.json({ fallback: true, dbStatus: getDbStatus() });
         return;
       }
-      const data = await getPublicBootstrap();
-      res.json(data);
+      try {
+        const data = await getPublicBootstrap();
+        res.json(data);
+      } catch (err: any) {
+        console.error("[CMS Bootstrap] Database query failed:", err?.code || "DB_QUERY_ERROR");
+        res.json({
+          fallback: true,
+          dbError: true,
+          errorCode: err?.code || "DB_QUERY_ERROR",
+          dbStatus: getDbStatus(),
+        });
+      }
     })
   );
 

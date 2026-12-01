@@ -20,6 +20,13 @@ export const CMSProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const refreshCms = useCallback(async () => {
     try {
       const res = await fetch('/api/cms/bootstrap', { cache: 'no-store' });
+      const contentType = res.headers.get('content-type') || '';
+      if (!contentType.toLowerCase().includes('application/json')) {
+        console.warn(
+          `CMS bootstrap endpoint returned non-JSON response (${res.status}, ${contentType || 'unknown'}). Using built-in defaults; ensure Node.js server (dist/server.cjs) handles /api/*.`
+        );
+        return;
+      }
       if (res.ok) {
         const data = (await res.json()) as Partial<PublicCmsBootstrap> & { fallback?: boolean };
         if (!data.fallback && data.settings) {

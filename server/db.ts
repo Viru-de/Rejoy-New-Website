@@ -25,6 +25,7 @@ for (const dir of [DATA_DIR, UPLOADS_DIR, BACKUPS_DIR]) {
 let pool: Pool | null = null;
 let dbConnected = false;
 let dbLastError: string | null = null;
+let dbErrorCode: string | null = null;
 
 export interface DbConfigSummary {
   configured: boolean;
@@ -84,15 +85,17 @@ export function isDbReady(): boolean {
   return dbConnected;
 }
 
-export function setDbReady(ready: boolean, error: string | null = null): void {
+export function setDbReady(ready: boolean, error: string | null = null, errorCode: string | null = null): void {
   dbConnected = ready;
   dbLastError = error;
+  dbErrorCode = errorCode;
 }
 
 export function getDbStatus(): {
   dialect: "mysql";
   configured: boolean;
   connected: boolean;
+  errorCode: string | null;
   error: string | null;
 } {
   const cfg = getMysqlConfig();
@@ -100,6 +103,7 @@ export function getDbStatus(): {
     dialect: "mysql",
     configured: cfg.configured,
     connected: dbConnected,
+    errorCode: dbErrorCode,
     error: dbLastError,
   };
 }
@@ -477,6 +481,7 @@ export async function initDatabase(options?: { skipAutoMigrate?: boolean }): Pro
   const cfg = getMysqlConfig();
   if (!cfg.configured) {
     dbConnected = false;
+    dbErrorCode = "DB_ENV_MISSING";
     dbLastError = "Missing DB_HOST, DB_NAME, DB_USER, or DB_PASSWORD environment variables.";
     console.log(`[MySQL] ${dbLastError}`);
     return false;
@@ -496,19 +501,23 @@ export async function initDatabase(options?: { skipAutoMigrate?: boolean }): Pro
 
     await seedInitialData();
     dbConnected = true;
+    dbErrorCode = null;
     dbLastError = null;
-    console.log(`[MySQL] Connected cleanly to ${cfg.host}:${cfg.port}/${cfg.database}`);
+    console.log("[MySQL] Connected cleanly and schema verified.");
     return true;
   } catch (err: any) {
     dbConnected = false;
-    const rawMsg = err?.message || "Failed to connect to MySQL database.";
+    const code = String(err?.code || "DB_CONNECT_ERROR");
+    dbErrorCode = code;
+    const rawMsg = String(err?.message || "Failed to connect to MySQL database.")
+      .replace(/'[^']*'@'[^']*'/g, "'***'@'***'");
     const isLocalHostRefused =
       (cfg.host === "127.0.0.1" || cfg.host.toLowerCase() === "localhost") &&
-      String(err?.code || rawMsg).includes("ECONNREFUSED");
+      (code.includes("ECONNREFUSED") || rawMsg.includes("ECONNREFUSED"));
     dbLastError = isLocalHostRefused
-      ? `${rawMsg} (localhost/127.0.0.1 is only reachable on the Hostinger server itself; set Hostinger's Remote MySQL hostname for external connections.)`
-      : rawMsg;
-    console.error(`[MySQL] Initialization failed (${dbLastError}). Public defaults remain active; CMS admin/writes require MySQL.`);
+      ? `MySQL connection refused (${code}). Verify DB_HOST/DB_PORT and Remote MySQL permissions.`
+      : `MySQL connection failed (${code}). Verify DB_* environment variables and database availability.`;
+    console.error(`[MySQL] Initialization failed (${code}). Public defaults remain active; CMS admin/writes require MySQL.`);
     return false;
   }
 }

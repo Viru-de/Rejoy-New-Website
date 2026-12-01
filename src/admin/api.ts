@@ -32,10 +32,11 @@ export async function adminFetch<T = any>(url: string, options: RequestInit = {}
   try {
     data = text ? JSON.parse(text) : {};
   } catch {
+    const contentType = res.headers.get('content-type') || 'unknown';
     const err = new Error(
       res.ok
-        ? 'Server returned a non-JSON response for an API endpoint. Ensure the Node.js server is rebuilt and running.'
-        : `Server API error (${res.status}).`
+        ? `Server returned a non-JSON response (${res.status}, ${contentType}) for an API endpoint. Ensure the Node.js server (dist/server.cjs) is running and /api/* is not rewritten to index.html.`
+        : `Server API error (${res.status}, ${contentType}).`
     ) as Error & { status?: number; data?: any };
     err.status = res.ok ? 502 : res.status;
     throw err;
