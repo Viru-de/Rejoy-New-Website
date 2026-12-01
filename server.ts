@@ -6,7 +6,7 @@ import { createServer as createViteServer } from "vite";
 import { GoogleGenAI } from "@google/genai";
 
 import { execute, getDbStatus, initDatabase, isDbReady, UPLOADS_DIR } from "./server/db.js";
-import { registerAuthRoutes, syncEnvAdmin } from "./server/auth.js";
+import { logProvisionEnvDiagnostics, registerAuthRoutes, syncEnvAdmin } from "./server/auth.js";
 import { registerPublicRoutes } from "./server/routes/publicRoutes.js";
 import { registerAdminRoutes } from "./server/routes/adminRoutes.js";
 import { injectSeoIntoHtml, resolveRedirectForPath } from "./server/cmsService.js";
@@ -255,6 +255,11 @@ registerAuthRoutes(app);
 registerPublicRoutes(app);
 registerAdminRoutes(app);
 
+// Never let unmatched /api routes fall through to SPA index.html
+app.use("/api", (_req, res) => {
+  res.status(404).json({ error: "API endpoint not found." });
+});
+
 // Handle automatic 301 redirects for renamed CMS page/blog/news slugs
 app.use(async (req, res, next) => {
   try {
@@ -273,6 +278,7 @@ app.use(async (req, res, next) => {
 
 // Vite & Static file handler setup + startup initialization
 async function startServer() {
+  logProvisionEnvDiagnostics("startup");
   const dbReady = await initDatabase();
   if (dbReady) {
     const provision = await syncEnvAdmin();

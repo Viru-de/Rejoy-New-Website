@@ -5,14 +5,14 @@ import dotenv from "dotenv";
 let envLoaded = false;
 
 function stripWrappingQuotes(value: string): string {
-  const trimmed = value.trim();
+  const cleaned = value.replace(/^\uFEFF/, "").trim();
   if (
-    trimmed.length >= 2 &&
-    ((trimmed.startsWith('"') && trimmed.endsWith('"')) || (trimmed.startsWith("'") && trimmed.endsWith("'")))
+    cleaned.length >= 2 &&
+    ((cleaned.startsWith('"') && cleaned.endsWith('"')) || (cleaned.startsWith("'") && cleaned.endsWith("'")))
   ) {
-    return trimmed.slice(1, -1).trim();
+    return cleaned.slice(1, -1).trim();
   }
-  return trimmed;
+  return cleaned;
 }
 
 export function loadServerEnv(): void {
@@ -23,8 +23,10 @@ export function loadServerEnv(): void {
   const candidates = Array.from(
     new Set([
       path.resolve(process.cwd(), ".env"),
+      path.resolve(process.cwd(), ".builds", "config", ".env"),
       path.resolve(entryDir, ".env"),
       path.resolve(entryDir, "..", ".env"),
+      path.resolve(entryDir, "..", ".builds", "config", ".env"),
     ])
   );
 
@@ -35,12 +37,11 @@ export function loadServerEnv(): void {
       for (const [key, val] of Object.entries(parsed)) {
         const current = process.env[key];
         // Never overwrite non-empty runtime variables injected by Hostinger/shell,
-        // but fill missing or empty string placeholders from .env.
+        // but fill missing or empty string placeholders from discovered .env files.
         if (current === undefined || current.trim() === "") {
           process.env[key] = val;
         }
       }
-      break;
     } catch (err: any) {
       console.warn(`[Env] Could not parse ${envPath}:`, err?.message || err);
     }

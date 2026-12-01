@@ -1,5 +1,5 @@
-import React, { useEffect, useState } from 'react';
-import { ArrowLeft, CheckCircle2, KeyRound, Lock, Mail, ShieldAlert, ShieldCheck, User } from 'lucide-react';
+import React, { useCallback, useEffect, useState } from 'react';
+import { ArrowLeft, CheckCircle2, KeyRound, Lock, Mail, RefreshCw, ShieldAlert, ShieldCheck, User } from 'lucide-react';
 import { RejoyLogo } from '../components/RejoyLogo';
 import { adminFetch, fetchProvisionStatus, setCsrfToken } from './api';
 import type { AdminUser } from '../types/cms';
@@ -19,6 +19,7 @@ export const AdminSetupPage: React.FC<AdminSetupPageProps> = ({
   const [canProvision, setCanProvision] = useState(false);
   const [hasSuperAdmin, setHasSuperAdmin] = useState(false);
   const [envConfigured, setEnvConfigured] = useState(false);
+  const [statusLoadError, setStatusLoadError] = useState('');
 
   const [name, setName] = useState('Super Admin');
   const [email, setEmail] = useState('');
@@ -28,7 +29,10 @@ export const AdminSetupPage: React.FC<AdminSetupPageProps> = ({
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
 
-  useEffect(() => {
+  const loadProvisionStatus = useCallback(() => {
+    setLoading(true);
+    setStatusLoadError('');
+    setError('');
     fetchProvisionStatus()
       .then((status) => {
         setCanProvision(Boolean(status.canProvision));
@@ -36,10 +40,14 @@ export const AdminSetupPage: React.FC<AdminSetupPageProps> = ({
         setEnvConfigured(Boolean(status.envConfigured));
       })
       .catch((err: any) => {
-        setError(err?.message || 'Unable to check provisioning status.');
+        setStatusLoadError(err?.message || 'Unable to check provisioning status.');
       })
       .finally(() => setLoading(false));
   }, []);
+
+  useEffect(() => {
+    loadProvisionStatus();
+  }, [loadProvisionStatus]);
 
   const passwordChecks = {
     length: newPassword.length >= 12,
@@ -127,6 +135,35 @@ export const AdminSetupPage: React.FC<AdminSetupPageProps> = ({
             <div className="py-10 text-center text-xs text-slate-400">
               Verifying provisioning eligibility...
             </div>
+          ) : statusLoadError ? (
+            <div className="space-y-4">
+              <div className="p-4 rounded-xl bg-red-500/10 border border-red-500/30 text-xs space-y-2">
+                <div className="flex items-center gap-2 font-bold text-red-400">
+                  <ShieldAlert className="w-4 h-4 shrink-0" />
+                  <span>Unable to Verify Provisioning Status</span>
+                </div>
+                <p className="text-red-300/90 leading-relaxed">{statusLoadError}</p>
+                <p className="text-slate-400 leading-relaxed">
+                  Ensure the Node.js server is rebuilt and running with an active MySQL connection, then retry.
+                </p>
+              </div>
+              <div className="flex flex-col sm:flex-row gap-2.5">
+                <button
+                  type="button"
+                  onClick={loadProvisionStatus}
+                  className="flex-1 py-3 rounded-xl bg-[#FDB813] hover:bg-amber-400 text-slate-950 text-xs font-bold uppercase tracking-wider transition inline-flex items-center justify-center gap-1.5"
+                >
+                  <RefreshCw className="w-3.5 h-3.5" /> Retry Check
+                </button>
+                <button
+                  type="button"
+                  onClick={onNavigateLogin}
+                  className="flex-1 py-3 rounded-xl bg-[#0B4F6C] hover:bg-[#083a50] text-white text-xs font-bold uppercase tracking-wider transition"
+                >
+                  Go to Admin Login
+                </button>
+              </div>
+            </div>
           ) : !canProvision ? (
             <div className="space-y-4">
               {error && (
@@ -147,17 +184,28 @@ export const AdminSetupPage: React.FC<AdminSetupPageProps> = ({
                   {hasSuperAdmin
                     ? 'A Super Admin account already exists in the database. Browser provisioning is locked permanently to protect your CMS.'
                     : !envConfigured
-                      ? 'Set valid ADMIN_EMAIL and ADMIN_PASSWORD environment variables in Hostinger hPanel and restart the application before running setup.'
+                      ? 'Set valid ADMIN_EMAIL and ADMIN_PASSWORD (min 8 characters; wrap values containing # or $ in quotes if stored in a .env file) in Hostinger hPanel and restart the application.'
                       : 'Provisioning is currently unavailable.'}
                 </p>
               </div>
-              <button
-                type="button"
-                onClick={onNavigateLogin}
-                className="w-full py-3 rounded-xl bg-[#0B4F6C] hover:bg-[#083a50] text-white text-xs font-bold uppercase tracking-wider transition"
-              >
-                Go to Admin Login
-              </button>
+              <div className="flex flex-col sm:flex-row gap-2.5">
+                {!hasSuperAdmin && (
+                  <button
+                    type="button"
+                    onClick={loadProvisionStatus}
+                    className="flex-1 py-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-white text-xs font-bold uppercase tracking-wider transition inline-flex items-center justify-center gap-1.5"
+                  >
+                    <RefreshCw className="w-3.5 h-3.5" /> Re-check Server
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={onNavigateLogin}
+                  className="flex-1 py-3 rounded-xl bg-[#0B4F6C] hover:bg-[#083a50] text-white text-xs font-bold uppercase tracking-wider transition"
+                >
+                  Go to Admin Login
+                </button>
+              </div>
             </div>
           ) : (
             <form onSubmit={handleSubmit} className="space-y-4 text-xs">

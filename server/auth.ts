@@ -397,9 +397,11 @@ export async function syncEnvAdmin(): Promise<AdminProvisionResult> {
   }
 }
 
-function getProvisionEnvConfig(): {
+export function getProvisionEnvConfig(): {
   envEmail: string;
   envPassword: string;
+  validEmail: boolean;
+  validSecret: boolean;
   envConfigured: boolean;
 } {
   const envEmail = getEnvString("ADMIN_EMAIL").toLowerCase();
@@ -409,8 +411,25 @@ function getProvisionEnvConfig(): {
   return {
     envEmail,
     envPassword,
+    validEmail,
+    validSecret,
     envConfigured: validEmail && validSecret,
   };
+}
+
+export function logProvisionEnvDiagnostics(context: string): void {
+  const cfg = getProvisionEnvConfig();
+  const dbCfg = getMysqlConfig();
+  console.info(`[CMS Auth] Env diagnostics (${context}):`, {
+    hasAdminEmail: Boolean(cfg.envEmail),
+    validAdminEmail: cfg.validEmail,
+    hasAdminPassword: Boolean(cfg.envPassword),
+    validAdminPassword: cfg.validSecret,
+    hasDbHost: Boolean(dbCfg.host),
+    hasDbName: Boolean(dbCfg.database),
+    hasDbUser: Boolean(dbCfg.user),
+    hasDbPassword: Boolean(dbCfg.password && dbCfg.password.length > 0),
+  });
 }
 
 async function hasExistingSuperAdmin(conn?: PoolConnection): Promise<boolean> {
@@ -741,6 +760,10 @@ export function registerAuthRoutes(app: Express): void {
         hasExistingSuperAdmin(),
         Promise.resolve(getProvisionEnvConfig()),
       ]);
+
+      if (!hasSuperAdmin && !cfg.envConfigured) {
+        logProvisionEnvDiagnostics("GET /api/admin/auth/provision-status");
+      }
 
       if (hasSuperAdmin || !cfg.envConfigured) {
         clearSetupCookie(res, req);
