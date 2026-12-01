@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { PageType } from '../types';
 import { FAQ_DATA } from '../data/solarData';
+import { useCMS } from '../context/CMSContext';
 import { ChevronDown, HelpCircle, PhoneCall } from 'lucide-react';
 
 interface FaqPageProps {
@@ -9,7 +10,9 @@ interface FaqPageProps {
 }
 
 export const FaqPage: React.FC<FaqPageProps> = ({ onNavigate, onOpenQuoteModal }) => {
+  const { cms } = useCMS();
   const [openIndex, setOpenIndex] = useState<number | null>(0);
+  const faqData = cms?.faqs && cms.faqs.length > 0 ? cms.faqs : FAQ_DATA;
 
   return (
     <div className="pt-28 pb-16 space-y-12">
@@ -25,7 +28,7 @@ export const FaqPage: React.FC<FaqPageProps> = ({ onNavigate, onOpenQuoteModal }
       </section>
 
       <section className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 space-y-4">
-        {FAQ_DATA.map((faq, idx) => (
+        {faqData.map((faq, idx) => (
           <div
             key={idx}
             className="rounded-2xl bg-white dark:bg-[#0B132B] border border-slate-200 dark:border-slate-800 overflow-hidden shadow-sm"

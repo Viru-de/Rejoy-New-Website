@@ -1,5 +1,7 @@
 import React, { useState } from 'react';
 import { SUBSIDY_DATABASE } from '../data/solarData';
+import { useCMS } from '../context/CMSContext';
+import type { SubsidyInfo } from '../types';
 import {
   Award,
   CheckCircle2,
@@ -18,11 +20,29 @@ interface LiveSubsidyCheckerProps {
 }
 
 export const LiveSubsidyChecker: React.FC<LiveSubsidyCheckerProps> = ({ onOpenQuoteModal }) => {
+  const { cms } = useCMS();
   const [selectedState, setSelectedState] = useState<string>('Chhattisgarh');
   const [consumerType, setConsumerType] = useState<'Residential' | 'Commercial'>('Residential');
   const [systemKw, setSystemKw] = useState<number>(3);
 
-  const activeInfo = SUBSIDY_DATABASE[selectedState] || SUBSIDY_DATABASE['Chhattisgarh'];
+  const subsidyDatabase: Record<string, SubsidyInfo> =
+    cms?.subsidies && cms.subsidies.length > 0
+      ? cms.subsidies.reduce<Record<string, SubsidyInfo>>((acc, item) => {
+          acc[item.stateKey] = {
+            state: item.state,
+            capacityLimitKw: item.capacityLimitKw,
+            subsidyRatePerKw: item.subsidyRatePerKw,
+            maxSubsidyAmount: item.maxSubsidyAmount,
+            eligibility: item.eligibility,
+            documentsRequired: item.documentsRequired,
+            processSteps: item.processSteps,
+            officialPortalUrl: item.officialPortalUrl,
+          };
+          return acc;
+        }, {})
+      : SUBSIDY_DATABASE;
+
+  const activeInfo = subsidyDatabase[selectedState] || subsidyDatabase['Chhattisgarh'] || Object.values(subsidyDatabase)[0];
 
   // Calculate PM Surya Ghar subsidy estimate for India
   let estimatedSubsidy = 0;
@@ -73,7 +93,7 @@ export const LiveSubsidyChecker: React.FC<LiveSubsidyCheckerProps> = ({ onOpenQu
             onChange={(e) => setSelectedState(e.target.value)}
             className="w-full px-4 py-3 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-sm font-semibold text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-[#0B4F6C]"
           >
-            {Object.keys(SUBSIDY_DATABASE).map((st) => (
+            {Object.keys(subsidyDatabase).map((st) => (
               <option key={st} value={st}>
                 {st}
               </option>

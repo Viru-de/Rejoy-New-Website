@@ -3,7 +3,9 @@ import net from "node:net";
 import tls from "node:tls";
 import type { Express, NextFunction, Request, RequestHandler, Response } from "express";
 import type { PoolConnection } from "mysql2/promise";
-import { execute, isDbReady, queryOne, toIsoString, toMysqlDateTime, withTransaction } from "./db.js";
+import { getEnvBool, getEnvString } from "./env.js";
+import { execute, getMysqlConfig, isDbReady, queryOne, toIsoString, toMysqlDateTime, withTransaction } from "./db.js";
+import { ensureLegacySchemaColumns } from "./sqlMigrations.js";
 import type { AdminRoleName, AdminUser } from "../src/types/cms.js";
 
 export const SESSION_COOKIE_NAME = "rejoy_admin_sid";
@@ -178,46 +180,182 @@ export async function logAdminActivity(
   }
 }
 
-export async function syncEnvAdmin(): Promise<void> {
-  if (!isDbReady()) return;
-  const envPassword = (process.env.ADMIN_PASSWORD || "").trim();
-  if (!envPassword || envPassword === "CHANGE_ME") return;
+export interface AdminProvisionResult {
+  status: "created" | "skipped" | "error";
+  reason: string;
+  roleId?: number;
+}
+
+export async function syncEnvAdmin(): Promise<AdminProvisionResult> {
+  const dbCfg = getMysqlConfig();
+  if (!dbCfg.configured) {
+    console.warn("[CMS Auth] Skipping Super Admin provisioning: MySQL environment variables are not configured.");
+    return { status: "skipped", reason: "db_not_configured" };
+  }
+
+  const envPassword = getEnvString("ADMIN_PASSWORD");
+  if (!envPassword || envPassword === "CHANGE_ME") {
+    console.info("[CMS Auth] Skipping automatic Super Admin provisioning: ADMIN_PASSWORD is not configured.");
+    return { status: "skipped", reason: "admin_password_unset" };
+  }
   if (envPassword.length < 8) {
     console.warn("[CMS Auth] ADMIN_PASSWORD is shorter than 8 characters and was ignored.");
-    return;
+    return { status: "skipped", reason: "admin_password_too_short" };
   }
-  const envEmail = (process.env.ADMIN_EMAIL || "admin@rejoysolarpower.in").trim().toLowerCase();
+
+  const envEmail = getEnvString("ADMIN_EMAIL", "admin@rejoysolarpower.in").toLowerCase();
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(envEmail)) {
     console.warn("[CMS Auth] ADMIN_EMAIL is invalid and was ignored.");
-    return;
+    return { status: "skipped", reason: "admin_email_invalid" };
   }
-  const roleRow = await queryOne<{ id: number }>("SELECT id FROM roles WHERE name = 'super_admin'");
-  if (!roleRow) return;
 
-  const existing = await queryOne<{ id: number }>(
-    "SELECT id FROM admin_users WHERE LOWER(email) = ?",
-    [envEmail]
-  );
-  if (existing) {
-    if (process.env.ADMIN_FORCE_SYNC === "true") {
-      const pwHash = hashPassword(envPassword);
-      await execute(
-        "UPDATE admin_users SET password_hash = ?, role_id = ?, is_active = 1, updated_at = NOW() WHERE id = ?",
-        [pwHash, roleRow.id, existing.id]
+  const requirePwChange = getEnvBool("ADMIN_REQUIRE_PASSWORD_CHANGE", false) ? 1 : 0;
+
+  try {
+    const result = await withTransaction<AdminProvisionResult>(async (conn) => {
+      // Ensure pre-existing admin_users tables have must_change_password before inserting
+      await ensureLegacySchemaColumns(conn);
+
+      let roleRow = await queryOne<{ id: number }>(
+        "SELECT id FROM roles WHERE name = 'super_admin' LIMIT 1",
+        [],
+        conn
       );
-    }
-    return;
-  }
 
-  const pwHash = hashPassword(envPassword);
-  await execute(
-    "INSERT INTO admin_users (name, email, password_hash, role_id, is_active) VALUES (?, ?, ?, ?, 1)",
-    ["Super Admin", envEmail, pwHash, roleRow.id]
-  );
+      if (!roleRow) {
+        const idOneRow = await queryOne<{ id: number; name: string }>(
+          "SELECT id, name FROM roles WHERE id = 1 LIMIT 1",
+          [],
+          conn
+        );
+        if (!idOneRow) {
+          await execute(
+            "INSERT IGNORE INTO roles (id, name, label, permissions_json) VALUES (1, ?, ?, ?)",
+            ["super_admin", "Super Admin", JSON.stringify(["*"])],
+            conn
+          );
+        } else {
+          await execute(
+            "INSERT IGNORE INTO roles (name, label, permissions_json) VALUES (?, ?, ?)",
+            ["super_admin", "Super Admin", JSON.stringify(["*"])],
+            conn
+          );
+        }
+        await execute(
+          "INSERT IGNORE INTO roles (name, label, permissions_json) VALUES (?, ?, ?)",
+          [
+            "editor",
+            "Editor",
+            JSON.stringify([
+              "dashboard:read",
+              "pages:write",
+              "blogs:write",
+              "news:write",
+              "about:write",
+              "media:write",
+              "seo:write",
+            ]),
+          ],
+          conn
+        );
+        roleRow = await queryOne<{ id: number }>(
+          "SELECT id FROM roles WHERE name = 'super_admin' LIMIT 1",
+          [],
+          conn
+        );
+        if (!roleRow) {
+          throw new Error("Could not resolve or create 'super_admin' role in roles table.");
+        }
+        console.info(`[CMS Auth] Seeded missing 'super_admin' role (role_id=${roleRow.id}).`);
+      }
+
+      const existingSuperAdmin = await queryOne<{ id: number }>(
+        `SELECT u.id
+         FROM admin_users u
+         JOIN roles r ON r.id = u.role_id
+         WHERE r.name = 'super_admin'
+         LIMIT 1
+         FOR UPDATE`,
+        [],
+        conn
+      );
+      if (existingSuperAdmin) {
+        return {
+          status: "skipped",
+          reason: "super_admin_already_exists",
+          roleId: roleRow.id,
+        };
+      }
+
+      const existingByEmail = await queryOne<{ id: number }>(
+        "SELECT id FROM admin_users WHERE LOWER(email) = ? LIMIT 1 FOR UPDATE",
+        [envEmail],
+        conn
+      );
+      if (existingByEmail) {
+        return {
+          status: "skipped",
+          reason: "email_already_exists",
+          roleId: roleRow.id,
+        };
+      }
+
+      const pwHash = hashPassword(envPassword);
+      const insertRes = await execute(
+        `INSERT INTO admin_users (name, email, password_hash, role_id, is_active, must_change_password)
+         VALUES (?, ?, ?, ?, 1, ?)`,
+        ["Super Admin", envEmail, pwHash, roleRow.id, requirePwChange],
+        conn
+      );
+
+      await execute(
+        `INSERT INTO activity_logs (user_id, user_name, user_role, action, entity_type, entity_id, details, ip_address)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+          Number(insertRes.insertId) || null,
+          "System",
+          "system",
+          "provision",
+          "admin_user",
+          String(insertRes.insertId || ""),
+          `Initial Super Admin provisioned for ${envEmail} (must_change_password=${Boolean(requirePwChange)})`,
+          "127.0.0.1",
+        ],
+        conn
+      );
+
+      return {
+        status: "created",
+        reason: "provisioned_from_env",
+        roleId: roleRow.id,
+      };
+    });
+
+    if (result.status === "created") {
+      console.info(
+        `[CMS Auth] Initial Super Admin provisioned for ${envEmail} (role_id=${result.roleId}, must_change_password=${Boolean(requirePwChange)}).`
+      );
+    } else if (result.reason === "super_admin_already_exists") {
+      console.info("[CMS Auth] Super Admin account already exists; skipping provisioning and preserving existing accounts.");
+    } else if (result.reason === "email_already_exists") {
+      console.info(`[CMS Auth] Admin user for ${envEmail} already exists; skipping provisioning without overwriting.`);
+    }
+
+    return result;
+  } catch (err: any) {
+    if (err?.code === "ER_DUP_ENTRY") {
+      console.info("[CMS Auth] Super Admin account already exists (concurrent check); preserving existing account.");
+      return { status: "skipped", reason: "super_admin_already_exists" };
+    }
+    const errCode = err?.code ? ` [${err.code}]` : "";
+    const errMsg = err?.sqlMessage || err?.message || "Unknown database error";
+    console.error(`[CMS Auth] Super Admin provisioning failed${errCode}: ${errMsg}`);
+    return { status: "error", reason: errMsg };
+  }
 }
 
 async function getNeedsBootstrap(conn?: PoolConnection): Promise<boolean> {
-  const envPassword = (process.env.ADMIN_PASSWORD || "").trim();
+  const envPassword = getEnvString("ADMIN_PASSWORD");
   if (envPassword && envPassword !== "CHANGE_ME" && envPassword.length >= 8) return false;
   const sql = conn
     ? "SELECT COUNT(*) as c FROM admin_users FOR UPDATE"
@@ -258,6 +396,7 @@ function mapUserRow(row: any): AdminUser {
     role: row.role_name as AdminRoleName,
     roleLabel: String(row.role_label),
     isActive: Boolean(row.is_active),
+    mustChangePassword: Boolean(row.must_change_password),
     lastLoginAt: toIsoString(row.last_login_at) || null,
     createdAt: toIsoString(row.created_at),
   };
@@ -274,7 +413,7 @@ export async function getAuthenticatedSessionFromRequest(req: Request): Promise<
 
   const row = await queryOne<any>(
     `SELECT s.id as sid, s.csrf_token, s.expires_at,
-            u.id, u.name, u.email, u.is_active, u.last_login_at, u.created_at,
+            u.id, u.name, u.email, u.is_active, u.must_change_password, u.last_login_at, u.created_at,
             r.name as role_name, r.label as role_label
      FROM admin_sessions s
      JOIN admin_users u ON u.id = s.user_id
@@ -442,8 +581,12 @@ export function registerAuthRoutes(app: Express): void {
     "/api/admin/auth/status",
     asyncHandler(async (req, res) => {
       const auth = await getAuthenticatedSessionFromRequest(req);
-      const needsBootstrap = await getNeedsBootstrap();
       if (!auth) {
+        const countRow = await queryOne<{ c: number }>("SELECT COUNT(*) as c FROM admin_users");
+        if (Number(countRow?.c || 0) === 0 && getEnvString("ADMIN_PASSWORD").length >= 8) {
+          await syncEnvAdmin();
+        }
+        const needsBootstrap = await getNeedsBootstrap();
         res.json({
           authenticated: false,
           needsBootstrap,
@@ -644,7 +787,7 @@ export function registerAuthRoutes(app: Express): void {
 
       const nextHash = hashPassword(newPassword);
       await execute(
-        "UPDATE admin_users SET password_hash = ?, updated_at = NOW() WHERE id = ?",
+        "UPDATE admin_users SET password_hash = ?, must_change_password = 0, updated_at = NOW() WHERE id = ?",
         [nextHash, userRow.id]
       );
       await execute(
@@ -751,7 +894,7 @@ export function registerAuthRoutes(app: Express): void {
       const pwHash = hashPassword(newPassword);
       await withTransaction(async (conn) => {
         await execute(
-          "UPDATE admin_users SET password_hash = ?, updated_at = NOW() WHERE id = ?",
+          "UPDATE admin_users SET password_hash = ?, must_change_password = 0, updated_at = NOW() WHERE id = ?",
           [pwHash, resetRow.user_id],
           conn
         );

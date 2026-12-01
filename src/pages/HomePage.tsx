@@ -1,6 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import { PageType } from '../types';
 import { HERO_SLIDES, COMPANY_STATS, SERVICES_DATA, PROJECTS_DATA, FAQ_DATA } from '../data/solarData';
+import { resolveSolarAsset } from '../data/assetMap';
+import { useCMS } from '../context/CMSContext';
 import { ThreeBackground } from '../components/ThreeBackground';
 import { SolarRecommendationWizard } from '../components/SolarRecommendationWizard';
 import { SolarCalculator } from '../components/SolarCalculator';
@@ -29,18 +31,48 @@ interface HomePageProps {
 }
 
 export const HomePage: React.FC<HomePageProps> = ({ onNavigate, onOpenQuoteModal }) => {
+  const { cms } = useCMS();
   const [currentHeroSlide, setCurrentHeroSlide] = useState(0);
   const [openFaqIndex, setOpenFaqIndex] = useState<number | null>(0);
+
+  const heroSlides =
+    cms?.heroSlides && cms.heroSlides.length > 0
+      ? cms.heroSlides.map((s, idx) => ({
+          ...s,
+          image: resolveSolarAsset(s.imageUrl, s.assetKey, HERO_SLIDES[idx]?.image || ''),
+        }))
+      : HERO_SLIDES;
+
+  const companyStats = cms?.stats && cms.stats.length > 0 ? cms.stats : COMPANY_STATS;
+
+  const servicesData =
+    cms?.services && cms.services.length > 0
+      ? cms.services.map((s, idx) => ({
+          ...s,
+          imageUrl: resolveSolarAsset(s.imageUrl, s.assetKey, SERVICES_DATA[idx]?.imageUrl || ''),
+        }))
+      : SERVICES_DATA;
+
+  const projectsData =
+    cms?.projects && cms.projects.length > 0
+      ? cms.projects.map((p, idx) => ({
+          ...p,
+          imageUrl: resolveSolarAsset(p.imageUrl, p.assetKey, PROJECTS_DATA[idx]?.imageUrl || ''),
+        }))
+      : PROJECTS_DATA;
+
+  const faqData = cms?.faqs && cms.faqs.length > 0 ? cms.faqs : FAQ_DATA;
 
   // Hero auto-slider
   useEffect(() => {
     const timer = setInterval(() => {
-      setCurrentHeroSlide((prev) => (prev + 1) % HERO_SLIDES.length);
+      setCurrentHeroSlide((prev) => (prev + 1) % heroSlides.length);
     }, 6000);
     return () => clearInterval(timer);
-  }, []);
+  }, [heroSlides.length]);
 
-  const slide = HERO_SLIDES[currentHeroSlide];
+  const activeHeroIndex = currentHeroSlide % heroSlides.length;
+  const slide = heroSlides[activeHeroIndex] || HERO_SLIDES[0];
 
   return (
     <div className="space-y-16 pb-12">
@@ -54,11 +86,11 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, onOpenQuoteModal
         <ThreeBackground />
 
         {/* Dynamic Solar Installation Background Image for All Slides */}
-        {HERO_SLIDES.map((s, idx) => (
+        {heroSlides.map((s, idx) => (
           <div
             key={s.id}
             className={`absolute inset-0 transition-all duration-1000 ease-in-out pointer-events-none ${
-              idx === currentHeroSlide ? 'opacity-65 scale-105' : 'opacity-0 scale-100'
+              idx === activeHeroIndex ? 'opacity-65 scale-105' : 'opacity-0 scale-100'
             }`}
           >
             <img
@@ -154,12 +186,12 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, onOpenQuoteModal
 
             {/* Slide Indicator Dots */}
             <div className="pt-4 flex items-center gap-2">
-              {HERO_SLIDES.map((_, idx) => (
+              {heroSlides.map((_, idx) => (
                 <button
                   key={idx}
                   onClick={() => setCurrentHeroSlide(idx)}
                   className={`h-2 rounded-full transition-all duration-300 ${
-                    idx === currentHeroSlide ? 'w-8 bg-[#FDB813]' : 'w-2 bg-slate-600 hover:bg-slate-400'
+                    idx === activeHeroIndex ? 'w-8 bg-[#FDB813]' : 'w-2 bg-slate-600 hover:bg-slate-400'
                   }`}
                 />
               ))}
@@ -217,7 +249,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, onOpenQuoteModal
       {/* STATS HIGHLIGHT BANNER */}
       <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 -mt-10 relative z-30">
         <div className="bg-white dark:bg-[#0B132B] rounded-3xl shadow-2xl border border-slate-200 dark:border-slate-800 p-8 grid grid-cols-2 lg:grid-cols-4 gap-6 text-center">
-          {COMPANY_STATS.map((st, i) => (
+          {companyStats.map((st, i) => (
             <div key={i} className="space-y-1">
               <div className="text-3xl sm:text-4xl font-black font-poppins text-[#0B4F6C] dark:text-[#FDB813]">
                 {st.value}
@@ -249,7 +281,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, onOpenQuoteModal
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
-          {SERVICES_DATA.map((srv) => (
+          {servicesData.map((srv) => (
             <div
               key={srv.id}
               className="rounded-3xl bg-white dark:bg-[#0B132B] border border-slate-200 dark:border-slate-800 shadow-xl overflow-hidden flex flex-col justify-between hover:-translate-y-2 transition duration-300 group"
@@ -365,7 +397,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, onOpenQuoteModal
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-          {PROJECTS_DATA.slice(0, 3).map((prj) => (
+          {projectsData.slice(0, 3).map((prj) => (
             <div
               key={prj.id}
               className="rounded-3xl bg-white dark:bg-[#0B132B] border border-slate-200 dark:border-slate-800 overflow-hidden shadow-xl hover:-translate-y-2 transition duration-300 group"
@@ -412,7 +444,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, onOpenQuoteModal
         </div>
 
         <div className="space-y-3">
-          {FAQ_DATA.map((faq, idx) => (
+          {faqData.map((faq, idx) => (
             <div
               key={idx}
               className="rounded-2xl bg-white dark:bg-[#0B132B] border border-slate-200 dark:border-slate-800 overflow-hidden shadow-sm"

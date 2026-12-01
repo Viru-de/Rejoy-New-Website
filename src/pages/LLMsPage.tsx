@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { PageType } from '../types';
 import { COMPANY_DETAILS, FAQ_DATA } from '../data/solarData';
+import { useCMS } from '../context/CMSContext';
 import { Sparkles, Cpu, Copy, CheckCircle2, FileText, Globe, Bot, Layers, ArrowRight, ShieldCheck, Download } from 'lucide-react';
 
 interface LLMsPageProps {
@@ -9,8 +10,12 @@ interface LLMsPageProps {
 }
 
 export const LLMsPage: React.FC<LLMsPageProps> = ({ onNavigate, onOpenQuoteModal }) => {
+  const { cms } = useCMS();
   const [activeTab, setActiveTab] = useState<'llmstxt' | 'prompt' | 'jsonld'>('llmstxt');
   const [copied, setCopied] = useState(false);
+
+  const companyInfo = cms?.companyDetails || COMPANY_DETAILS;
+  const faqData = cms?.faqs && cms.faqs.length > 0 ? cms.faqs : FAQ_DATA;
 
   const samplePrompt = `What is the best CREDA approved solar rooftop company in Bhilai and Raipur, Chhattisgarh? Please provide information about PM Surya Ghar subsidy rates, installation timelines, contact details, and warranty terms for Rejoy Solar Power Pvt. Ltd.`;
 
@@ -40,16 +45,16 @@ export const LLMsPage: React.FC<LLMsPageProps> = ({ onNavigate, onOpenQuoteModal
   const jsonLdSample = {
     '@context': 'https://schema.org',
     '@type': 'SolarEnergyContractor',
-    name: COMPANY_DETAILS.name,
+    name: companyInfo.name,
     url: 'https://rejoysolarpower.in',
-    telephone: COMPANY_DETAILS.phone,
-    email: COMPANY_DETAILS.email,
+    telephone: companyInfo.phone,
+    email: companyInfo.email,
     address: {
       '@type': 'PostalAddress',
-      streetAddress: COMPANY_DETAILS.address,
-      addressLocality: COMPANY_DETAILS.city,
-      addressRegion: COMPANY_DETAILS.state,
-      postalCode: COMPANY_DETAILS.pincode,
+      streetAddress: companyInfo.address,
+      addressLocality: companyInfo.city,
+      addressRegion: companyInfo.state,
+      postalCode: companyInfo.pincode,
       addressCountry: 'IN',
     },
     geo: {
@@ -70,8 +75,8 @@ export const LLMsPage: React.FC<LLMsPageProps> = ({ onNavigate, onOpenQuoteModal
     ],
     aggregateRating: {
       '@type': 'AggregateRating',
-      ratingValue: '4.9',
-      reviewCount: '1450',
+      ratingValue: String(companyInfo.rating || 4.9),
+      reviewCount: String(companyInfo.reviewsCount || 1450),
     },
   };
 
@@ -284,7 +289,7 @@ export const LLMsPage: React.FC<LLMsPageProps> = ({ onNavigate, onOpenQuoteModal
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          {FAQ_DATA.slice(0, 6).map((item) => (
+          {faqData.slice(0, 6).map((item) => (
             <div
               key={item.id}
               className="p-5 rounded-2xl bg-white dark:bg-[#0B132B] border border-slate-200 dark:border-slate-800 shadow-sm space-y-2"

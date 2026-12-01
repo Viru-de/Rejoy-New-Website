@@ -1,6 +1,8 @@
 import React from 'react';
 import { PageType } from '../types';
 import { SERVICES_DATA } from '../data/solarData';
+import { resolveSolarAsset } from '../data/assetMap';
+import { useCMS } from '../context/CMSContext';
 import { CheckCircle2, ShieldCheck, Zap, Wrench, BatteryCharging, Cpu, ArrowRight } from 'lucide-react';
 
 interface SolarEpcPageProps {
@@ -9,7 +11,15 @@ interface SolarEpcPageProps {
 }
 
 export const SolarEpcPage: React.FC<SolarEpcPageProps> = ({ onNavigate, onOpenQuoteModal }) => {
-  const epcService = SERVICES_DATA.find((s) => s.id === 'solar-epc') || SERVICES_DATA[3];
+  const { cms } = useCMS();
+  const servicesList =
+    cms?.services && cms.services.length > 0
+      ? cms.services.map((s, idx) => ({
+          ...s,
+          imageUrl: resolveSolarAsset(s.imageUrl, s.assetKey, SERVICES_DATA[idx]?.imageUrl || ''),
+        }))
+      : SERVICES_DATA;
+  const epcService = servicesList.find((s) => s.id === 'solar-epc' || s.id === 'solar-engineers-work') || servicesList[3];
 
   return (
     <div className="pt-28 pb-16 space-y-16">

@@ -1,6 +1,8 @@
 import React from 'react';
 import { PageType } from '../types';
 import { SERVICES_DATA } from '../data/solarData';
+import { resolveSolarAsset } from '../data/assetMap';
+import { useCMS } from '../context/CMSContext';
 import { CheckCircle2, Building2, Zap, Award, ArrowRight, ShieldCheck, TrendingUp, DollarSign } from 'lucide-react';
 
 interface CommercialPageProps {
@@ -9,7 +11,15 @@ interface CommercialPageProps {
 }
 
 export const CommercialPage: React.FC<CommercialPageProps> = ({ onNavigate, onOpenQuoteModal }) => {
-  const service = SERVICES_DATA.find((s) => s.id === 'commercial') || SERVICES_DATA[1];
+  const { cms } = useCMS();
+  const servicesList =
+    cms?.services && cms.services.length > 0
+      ? cms.services.map((s, idx) => ({
+          ...s,
+          imageUrl: resolveSolarAsset(s.imageUrl, s.assetKey, SERVICES_DATA[idx]?.imageUrl || ''),
+        }))
+      : SERVICES_DATA;
+  const service = servicesList.find((s) => s.id === 'commercial' || s.id === 'commercial-plant') || servicesList[1];
 
   return (
     <div className="pt-28 pb-16 space-y-16">

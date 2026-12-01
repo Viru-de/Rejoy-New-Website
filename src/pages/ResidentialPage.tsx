@@ -1,6 +1,8 @@
 import React from 'react';
 import { PageType } from '../types';
 import { SERVICES_DATA } from '../data/solarData';
+import { resolveSolarAsset } from '../data/assetMap';
+import { useCMS } from '../context/CMSContext';
 import { CheckCircle2, Zap, ShieldCheck, Sun, ArrowRight, DollarSign, Battery, Flame, HelpCircle } from 'lucide-react';
 import { SolarCalculator } from '../components/SolarCalculator';
 
@@ -10,9 +12,17 @@ interface ResidentialPageProps {
 }
 
 export const ResidentialPage: React.FC<ResidentialPageProps> = ({ onNavigate, onOpenQuoteModal }) => {
-  const onGridService = SERVICES_DATA.find((s) => s.id === 'ongrid-solar-system') || SERVICES_DATA[0];
-  const offGridService = SERVICES_DATA.find((s) => s.id === 'offgrid-solar-system') || SERVICES_DATA[1];
-  const waterHeaterService = SERVICES_DATA.find((s) => s.id === 'solar-water-heater') || SERVICES_DATA[2];
+  const { cms } = useCMS();
+  const servicesList =
+    cms?.services && cms.services.length > 0
+      ? cms.services.map((s, idx) => ({
+          ...s,
+          imageUrl: resolveSolarAsset(s.imageUrl, s.assetKey, SERVICES_DATA[idx]?.imageUrl || ''),
+        }))
+      : SERVICES_DATA;
+  const onGridService = servicesList.find((s) => s.id === 'ongrid-solar-system') || servicesList[0];
+  const offGridService = servicesList.find((s) => s.id === 'offgrid-solar-system') || servicesList[1];
+  const waterHeaterService = servicesList.find((s) => s.id === 'solar-water-heater') || servicesList[2];
 
   return (
     <div className="pt-28 pb-16 space-y-16">

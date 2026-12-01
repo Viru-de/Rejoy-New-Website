@@ -29,6 +29,7 @@ import {
   sanitizeSvg,
   sanitizeUrl,
   setSettingJson,
+  syncBlogPostTags,
   upsertSeoMetadata,
 } from "../cmsService.js";
 import {
@@ -843,6 +844,7 @@ export function registerAdminRoutes(app: Express): void {
       );
 
       const blogId = Number(info.insertId);
+      await syncBlogPostTags(blogId, tags);
       const seoIn = req.body?.seo || {};
       await upsertSeoMetadata("blog", blogId, {
         slug: `/blog/${slug}`,
@@ -944,6 +946,8 @@ export function registerAdminRoutes(app: Express): void {
           blogId,
         ]
       );
+
+      await syncBlogPostTags(blogId, tags);
 
       if (existing.slug !== nextSlug && existing.status === "published") {
         await createRedirectIfSlugChanged(`/blog/${existing.slug}`, `/blog/${nextSlug}`);
@@ -1291,6 +1295,80 @@ export function registerAdminRoutes(app: Express): void {
         return;
       }
       await setSettingJson("about_content", payload);
+
+      if (Array.isArray(payload.teamMembers)) {
+        const keepKeys: string[] = [];
+        for (let idx = 0; idx < payload.teamMembers.length; idx += 1) {
+          const m = payload.teamMembers[idx] || {};
+          const memberKey = String(m.id || `dir-${idx + 1}`).slice(0, 64);
+          keepKeys.push(memberKey);
+          await execute(
+            `INSERT INTO team_members (member_key, name, role, experience, photo_url, asset_key, sort_order, is_active)
+             VALUES (?, ?, ?, ?, ?, ?, ?, 1)
+             ON DUPLICATE KEY UPDATE
+               name = VALUES(name),
+               role = VALUES(role),
+               experience = VALUES(experience),
+               photo_url = VALUES(photo_url),
+               asset_key = COALESCE(NULLIF(VALUES(asset_key), ''), asset_key),
+               sort_order = VALUES(sort_order),
+               is_active = 1`,
+            [
+              memberKey,
+              String(m.name || "").trim(),
+              String(m.role || "").trim(),
+              String(m.experience || "").trim(),
+              String(m.photoUrl || "").trim(),
+              String(m.defaultAssetKey || "").trim(),
+              idx + 1,
+            ]
+          );
+        }
+        if (keepKeys.length > 0) {
+          const placeholders = keepKeys.map(() => "?").join(", ");
+          await execute(`DELETE FROM team_members WHERE member_key NOT IN (${placeholders})`, keepKeys);
+        } else {
+          await execute("DELETE FROM team_members");
+        }
+      }
+
+      if (Array.isArray(payload.milestones)) {
+        await execute("DELETE FROM company_milestones");
+        for (let idx = 0; idx < payload.milestones.length; idx += 1) {
+          const ms = payload.milestones[idx] || {};
+          await execute(
+            `INSERT INTO company_milestones (milestone_key, year_label, title, description, sort_order, is_active)
+             VALUES (?, ?, ?, ?, ?, 1)`,
+            [
+              `m-${idx + 1}`,
+              String(ms.year || "").trim().slice(0, 32),
+              String(ms.title || "").trim().slice(0, 191),
+              String(ms.description || "").trim(),
+              idx + 1,
+            ]
+          );
+        }
+      }
+
+      if (Array.isArray(payload.stats)) {
+        await execute("DELETE FROM company_statistics");
+        for (let idx = 0; idx < payload.stats.length; idx += 1) {
+          const st = payload.stats[idx] || {};
+          await execute(
+            `INSERT INTO company_statistics (stat_key, value_text, label, sublabel, sort_order, is_active)
+             VALUES (?, ?, ?, ?, ?, 1)`,
+            [
+              `stat-${idx + 1}`,
+              String(st.value || "").trim().slice(0, 64),
+              String(st.label || "").trim().slice(0, 191),
+              String(st.sublabel || "").trim().slice(0, 255),
+              idx + 1,
+            ]
+          );
+        }
+      }
+
+      invalidateCmsCache();
       await logAdminActivity(
         req.adminUser!.id,
         req.adminUser!.name,

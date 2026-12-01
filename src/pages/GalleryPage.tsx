@@ -1,6 +1,8 @@
 import React from 'react';
 import { PageType } from '../types';
 import { PROJECTS_DATA, HERO_SLIDES } from '../data/solarData';
+import { resolveSolarAsset } from '../data/assetMap';
+import { useCMS } from '../context/CMSContext';
 
 interface GalleryPageProps {
   onNavigate: (page: PageType) => void;
@@ -8,10 +10,26 @@ interface GalleryPageProps {
 }
 
 export const GalleryPage: React.FC<GalleryPageProps> = ({ onNavigate, onOpenQuoteModal }) => {
-  const images = [
-    ...HERO_SLIDES.map((s) => ({ title: s.title, image: s.image, category: 'Hero Showcase' })),
-    ...PROJECTS_DATA.map((p) => ({ title: p.title, image: p.imageUrl, category: p.category })),
-  ];
+  const { cms } = useCMS();
+  const slides =
+    cms?.heroSlides && cms.heroSlides.length > 0
+      ? cms.heroSlides.map((s, idx) => ({
+          title: s.title,
+          image: resolveSolarAsset(s.imageUrl, s.assetKey, HERO_SLIDES[idx]?.image || ''),
+          category: 'Hero Showcase',
+        }))
+      : HERO_SLIDES.map((s) => ({ title: s.title, image: s.image, category: 'Hero Showcase' }));
+
+  const projects =
+    cms?.projects && cms.projects.length > 0
+      ? cms.projects.map((p, idx) => ({
+          title: p.title,
+          image: resolveSolarAsset(p.imageUrl, p.assetKey, PROJECTS_DATA[idx]?.imageUrl || ''),
+          category: p.category,
+        }))
+      : PROJECTS_DATA.map((p) => ({ title: p.title, image: p.imageUrl || p.image, category: p.category }));
+
+  const images = [...slides, ...projects];
 
   return (
     <div className="pt-28 pb-16 space-y-12">

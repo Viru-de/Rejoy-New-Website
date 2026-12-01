@@ -1,17 +1,27 @@
 import { execute, isDbReady, query, queryOne, toIsoString } from "./db.js";
 import type {
   AboutContentConfig,
+  AboutMilestone,
+  AboutStatItem,
+  AboutTeamMember,
   BlogArticleRecord,
   BlogCategoryRecord,
   CmsPageRecord,
+  CompanyDetailsRecord,
   CompanySettingsConfig,
+  DistrictLocationCmsRecord,
+  FaqCmsRecord,
   FooterConfig,
+  HeroSlideCmsRecord,
   MenuItemRecord,
   NewsArticleRecord,
   PageBlock,
+  ProjectCmsRecord,
   PublicCmsBootstrap,
   SeoMetadataRecord,
+  ServiceCmsRecord,
   SlugRedirectRecord,
+  SubsidyCmsRecord,
 } from "../src/types/cms.js";
 
 let cmsVersion = 1;
@@ -281,39 +291,106 @@ function mapNewsRow(r: any, seoRow?: any): NewsArticleRecord {
   };
 }
 
+function safeParseJson<T>(raw: unknown, fallback: T): T {
+  if (typeof raw !== "string" || !raw.trim()) return fallback;
+  try {
+    return JSON.parse(raw) as T;
+  } catch {
+    return fallback;
+  }
+}
+
+export async function syncBlogPostTags(articleId: number, tags: string[]): Promise<void> {
+  const cleanTags = Array.from(
+    new Set(
+      (Array.isArray(tags) ? tags : [])
+        .map((t) => String(t || "").trim())
+        .filter(Boolean)
+    )
+  );
+  await execute("DELETE FROM blog_post_tags WHERE article_id = ?", [articleId]);
+  for (const tagName of cleanTags) {
+    const tagSlug = normalizeSlug(tagName, false) || `tag-${Date.now()}`;
+    await execute(
+      "INSERT IGNORE INTO blog_tags (name, slug) VALUES (?, ?)",
+      [tagName.slice(0, 128), tagSlug.slice(0, 128)]
+    );
+    const tagRow = await queryOne<{ id: number }>(
+      "SELECT id FROM blog_tags WHERE slug = ? OR LOWER(name) = LOWER(?) LIMIT 1",
+      [tagSlug.slice(0, 128), tagName.slice(0, 128)]
+    );
+    if (tagRow?.id) {
+      await execute(
+        "INSERT IGNORE INTO blog_post_tags (article_id, tag_id) VALUES (?, ?)",
+        [articleId, tagRow.id]
+      );
+    }
+  }
+}
+
 export async function getPublicBootstrap(): Promise<PublicCmsBootstrap> {
   await promoteDueScheduledBlogs();
   if (cachedBootstrap) {
     return cachedBootstrap;
   }
 
-  const [settings, footer, about, headerMenu, pageRows, seoRows, blogCategories, blogRows, newsRows, redirectRows] =
-    await Promise.all([
-      getSettingJson<CompanySettingsConfig>("company_info", {} as CompanySettingsConfig),
-      getSettingJson<FooterConfig>("footer_config", {} as FooterConfig),
-      getSettingJson<AboutContentConfig>("about_content", {} as AboutContentConfig),
-      getHeaderMenuTree(false),
-      query<any>(
-        `SELECT p.*, u.name as author_name
-         FROM website_pages p
-         LEFT JOIN admin_users u ON u.id = p.author_id
-         WHERE p.status = 'published'
-         ORDER BY p.is_system DESC, p.id ASC`
-      ),
-      query<any>("SELECT * FROM seo_metadata"),
-      query<BlogCategoryRecord>("SELECT * FROM blog_categories ORDER BY name ASC"),
-      query<any>(
-        `SELECT b.*, c.name as category_name
-         FROM blog_articles b
-         LEFT JOIN blog_categories c ON c.id = b.category_id
-         WHERE b.status = 'published'
-         ORDER BY b.is_featured DESC, COALESCE(b.published_at, b.created_at) DESC`
-      ),
-      query<any>(
-        "SELECT * FROM news_articles WHERE status = 'published' ORDER BY COALESCE(published_at, created_at) DESC"
-      ),
-      query<any>("SELECT * FROM slug_redirects ORDER BY id DESC"),
-    ]);
+  const [
+    settings,
+    footer,
+    about,
+    headerMenu,
+    pageRows,
+    seoRows,
+    blogCategories,
+    blogRows,
+    newsRows,
+    redirectRows,
+    companyDetailRow,
+    statsRows,
+    heroSlideRows,
+    serviceRows,
+    teamRows,
+    milestoneRows,
+    projectRows,
+    faqRows,
+    subsidyRows,
+    locationRows,
+  ] = await Promise.all([
+    getSettingJson<CompanySettingsConfig>("company_info", {} as CompanySettingsConfig),
+    getSettingJson<FooterConfig>("footer_config", {} as FooterConfig),
+    getSettingJson<AboutContentConfig>("about_content", {} as AboutContentConfig),
+    getHeaderMenuTree(false),
+    query<any>(
+      `SELECT p.*, u.name as author_name
+       FROM website_pages p
+       LEFT JOIN admin_users u ON u.id = p.author_id
+       WHERE p.status = 'published'
+       ORDER BY p.is_system DESC, p.id ASC`
+    ),
+    query<any>("SELECT * FROM seo_metadata"),
+    query<BlogCategoryRecord>("SELECT * FROM blog_categories ORDER BY name ASC"),
+    query<any>(
+      `SELECT b.*, c.name as category_name
+       FROM blog_articles b
+       LEFT JOIN blog_categories c ON c.id = b.category_id
+       WHERE b.status = 'published'
+       ORDER BY b.is_featured DESC, COALESCE(b.published_at, b.created_at) DESC`
+    ),
+    query<any>(
+      "SELECT * FROM news_articles WHERE status = 'published' ORDER BY COALESCE(published_at, created_at) DESC"
+    ),
+    query<any>("SELECT * FROM slug_redirects ORDER BY id DESC"),
+    queryOne<any>("SELECT * FROM company_details WHERE detail_key = 'primary' LIMIT 1"),
+    query<any>("SELECT * FROM company_statistics WHERE is_active = 1 ORDER BY sort_order ASC, id ASC"),
+    query<any>("SELECT * FROM hero_slides WHERE is_active = 1 ORDER BY sort_order ASC, id ASC"),
+    query<any>("SELECT * FROM services WHERE is_active = 1 ORDER BY sort_order ASC, id ASC"),
+    query<any>("SELECT * FROM team_members WHERE is_active = 1 ORDER BY sort_order ASC, id ASC"),
+    query<any>("SELECT * FROM company_milestones WHERE is_active = 1 ORDER BY sort_order ASC, id ASC"),
+    query<any>("SELECT * FROM projects WHERE is_active = 1 ORDER BY sort_order ASC, id ASC"),
+    query<any>("SELECT * FROM faqs WHERE is_active = 1 ORDER BY sort_order ASC, id ASC"),
+    query<any>("SELECT * FROM solar_subsidy_data WHERE is_active = 1 ORDER BY sort_order ASC, id ASC"),
+    query<any>("SELECT * FROM district_locations WHERE is_active = 1 ORDER BY sort_order ASC, id ASC"),
+  ]);
 
   const seoList = seoRows.map(mapSeoRow);
   const seoByEntity = new Map<string, SeoMetadataRecord>();
@@ -373,6 +450,125 @@ export async function getPublicBootstrap(): Promise<PublicCmsBootstrap> {
     createdAt: toIsoString(r.created_at),
   }));
 
+  const companyDetails: CompanyDetailsRecord | null = companyDetailRow
+    ? {
+        name: String(companyDetailRow.name),
+        legalName: String(companyDetailRow.legal_name),
+        description: String(companyDetailRow.description),
+        phone: String(companyDetailRow.phone),
+        phoneRaw: String(companyDetailRow.phone_raw),
+        whatsappRaw: String(companyDetailRow.whatsapp_raw),
+        email: String(companyDetailRow.email),
+        emailSecondary: String(companyDetailRow.email_secondary),
+        address: String(companyDetailRow.address),
+        city: String(companyDetailRow.city),
+        state: String(companyDetailRow.state),
+        pincode: String(companyDetailRow.pincode),
+        developedBy: String(companyDetailRow.developed_by || ""),
+        erpUrl: String(companyDetailRow.erp_url || "https://erp.rejoysolarpower.com/"),
+        rating: Number(companyDetailRow.rating || 4.9),
+        reviewsCount: Number(companyDetailRow.reviews_count || 1450),
+      }
+    : null;
+
+  const stats: AboutStatItem[] = statsRows.map((r) => ({
+    value: String(r.value_text),
+    label: String(r.label),
+    sublabel: String(r.sublabel || ""),
+  }));
+
+  const heroSlides: HeroSlideCmsRecord[] = heroSlideRows.map((r) => ({
+    id: String(r.slide_key),
+    title: String(r.title),
+    subtitle: String(r.subtitle),
+    description: String(r.description),
+    videoUrl: String(r.video_url || ""),
+    imageUrl: String(r.image_url || ""),
+    assetKey: String(r.asset_key || ""),
+    ctaText: String(r.cta_text),
+    ctaPage: String(r.cta_page),
+    targetPage: String(r.target_page),
+  }));
+
+  const services: ServiceCmsRecord[] = serviceRows.map((r) => ({
+    id: String(r.service_key),
+    title: String(r.title),
+    shortDesc: String(r.short_desc),
+    detailedDesc: String(r.detailed_desc),
+    imageUrl: String(r.image_url || ""),
+    assetKey: String(r.asset_key || ""),
+    page: String(r.target_page),
+    badge: String(r.badge || ""),
+    features: safeParseJson<string[]>(r.features_json, []),
+    techSpecs: safeParseJson<Array<{ label: string; value: string }>>(r.tech_specs_json, []),
+  }));
+
+  const teamMembers: AboutTeamMember[] = teamRows.map((r) => ({
+    id: String(r.member_key),
+    name: String(r.name),
+    role: String(r.role),
+    experience: String(r.experience),
+    photoUrl: String(r.photo_url || ""),
+    defaultAssetKey: String(r.asset_key || ""),
+  }));
+
+  const milestones: AboutMilestone[] = milestoneRows.map((r) => ({
+    year: String(r.year_label),
+    title: String(r.title),
+    description: String(r.description),
+  }));
+
+  const projects: ProjectCmsRecord[] = projectRows.map((r) => ({
+    id: String(r.project_key),
+    title: String(r.title),
+    category: String(r.category),
+    capacityKw: Number(r.capacity_kw || 0),
+    location: String(r.location),
+    description: String(r.description),
+    imageUrl: String(r.image_url || ""),
+    assetKey: String(r.asset_key || ""),
+    completionYear: String(r.completion_year || ""),
+    co2SavedAnnualTons: Number(r.co2_saved_annual_tons || 0),
+    annualSavings: String(r.annual_savings || ""),
+    paybackPeriod: String(r.payback_period || ""),
+    clientName: String(r.client_name || ""),
+    highlights: safeParseJson<string[]>(r.highlights_json, []),
+  }));
+
+  const faqs: FaqCmsRecord[] = faqRows.map((r) => ({
+    id: String(r.faq_key),
+    category: String(r.category),
+    question: String(r.question),
+    answer: String(r.answer),
+  }));
+
+  const subsidies: SubsidyCmsRecord[] = subsidyRows.map((r) => ({
+    stateKey: String(r.state_key),
+    state: String(r.state_label),
+    capacityLimitKw: Number(r.capacity_limit_kw || 0),
+    subsidyRatePerKw: Number(r.subsidy_rate_per_kw || 0),
+    maxSubsidyAmount: Number(r.max_subsidy_amount || 0),
+    eligibility: safeParseJson<string[]>(r.eligibility_json, []),
+    documentsRequired: safeParseJson<string[]>(r.documents_required_json, []),
+    processSteps: safeParseJson<string[]>(r.process_steps_json, []),
+    officialPortalUrl: String(r.official_portal_url || "https://pmsuryaghar.gov.in"),
+  }));
+
+  const locations: DistrictLocationCmsRecord[] = locationRows.map((r) => ({
+    cityKey: String(r.city_key),
+    name: String(r.name),
+    district: String(r.district),
+    solarRadiation: String(r.solar_radiation),
+    avgSunHours: String(r.avg_sun_hours),
+    installationsCount: String(r.installations_count),
+    mwCapacity: String(r.mw_capacity),
+    discomOffice: String(r.discom_office),
+    credaOffice: String(r.creda_office),
+    popularAreas: safeParseJson<string[]>(r.popular_areas_json, []),
+    description: String(r.description),
+    subsidyHighlights: String(r.subsidy_highlights),
+  }));
+
   cachedBootstrap = {
     version: cmsVersion,
     settings,
@@ -385,6 +581,16 @@ export async function getPublicBootstrap(): Promise<PublicCmsBootstrap> {
     news,
     seoList,
     redirects,
+    companyDetails,
+    stats,
+    heroSlides,
+    services,
+    teamMembers,
+    milestones,
+    projects,
+    faqs,
+    subsidies,
+    locations,
   };
 
   return cachedBootstrap;
@@ -565,39 +771,63 @@ function escapeHtmlAttr(str: string): string {
 }
 
 export async function generateSitemapXml(baseUrl: string): Promise<string> {
-  const bootstrap = await getPublicBootstrap();
-  const cleanBase = baseUrl.replace(/\/$/, "");
+  const [bootstrap, sitemapCfg] = await Promise.all([
+    getPublicBootstrap(),
+    queryOne<any>("SELECT * FROM sitemap_settings WHERE setting_key = 'default' LIMIT 1"),
+  ]);
+
+  const cleanBase = (sitemapCfg?.base_url || baseUrl).replace(/\/$/, "");
+  const includePages = sitemapCfg ? Boolean(sitemapCfg.include_pages) : true;
+  const includeBlogs = sitemapCfg ? Boolean(sitemapCfg.include_blogs) : true;
+  const includeNews = sitemapCfg ? Boolean(sitemapCfg.include_news) : true;
+  const defaultChangefreq = String(sitemapCfg?.default_changefreq || "weekly");
+  const defaultPriority = sitemapCfg?.default_priority != null ? String(Number(sitemapCfg.default_priority).toFixed(1)) : "0.8";
+  const excludedSet = new Set<string>(
+    safeParseJson<string[]>(sitemapCfg?.excluded_paths_json, []).map((p) => normalizeSlug(p))
+  );
+
   const urls: Array<{ loc: string; lastmod: string; changefreq: string; priority: string }> = [];
 
-  for (const page of bootstrap.pages) {
-    if (page.seo?.robots?.toLowerCase().includes("noindex")) continue;
-    const loc = page.slug === "/" ? `${cleanBase}/` : `${cleanBase}${page.slug}`;
-    urls.push({
-      loc,
-      lastmod: (page.updatedAt || new Date().toISOString()).slice(0, 10),
-      changefreq: page.slug === "/" ? "daily" : "weekly",
-      priority: page.slug === "/" ? "1.0" : "0.8",
-    });
+  if (includePages) {
+    for (const page of bootstrap.pages) {
+      if (page.seo?.robots?.toLowerCase().includes("noindex")) continue;
+      if (excludedSet.has(normalizeSlug(page.slug))) continue;
+      const loc = page.slug === "/" ? `${cleanBase}/` : `${cleanBase}${page.slug}`;
+      urls.push({
+        loc,
+        lastmod: (page.updatedAt || new Date().toISOString()).slice(0, 10),
+        changefreq: page.slug === "/" ? "daily" : defaultChangefreq,
+        priority: page.slug === "/" ? "1.0" : defaultPriority,
+      });
+    }
   }
 
-  for (const blog of bootstrap.blogs) {
-    if (blog.seo?.robots?.toLowerCase().includes("noindex")) continue;
-    urls.push({
-      loc: `${cleanBase}/blog/${blog.slug}`,
-      lastmod: (blog.updatedAt || blog.publishedAt || new Date().toISOString()).slice(0, 10),
-      changefreq: "weekly",
-      priority: "0.75",
-    });
+  if (includeBlogs) {
+    for (const blog of bootstrap.blogs) {
+      if (blog.seo?.robots?.toLowerCase().includes("noindex")) continue;
+      const pathSlug = `/blog/${blog.slug}`;
+      if (excludedSet.has(normalizeSlug(pathSlug))) continue;
+      urls.push({
+        loc: `${cleanBase}${pathSlug}`,
+        lastmod: (blog.updatedAt || blog.publishedAt || new Date().toISOString()).slice(0, 10),
+        changefreq: defaultChangefreq,
+        priority: "0.75",
+      });
+    }
   }
 
-  for (const item of bootstrap.news) {
-    if (item.seo?.robots?.toLowerCase().includes("noindex")) continue;
-    urls.push({
-      loc: `${cleanBase}/news/${item.slug}`,
-      lastmod: (item.updatedAt || item.publishedAt || new Date().toISOString()).slice(0, 10),
-      changefreq: "weekly",
-      priority: "0.75",
-    });
+  if (includeNews) {
+    for (const item of bootstrap.news) {
+      if (item.seo?.robots?.toLowerCase().includes("noindex")) continue;
+      const pathSlug = `/news/${item.slug}`;
+      if (excludedSet.has(normalizeSlug(pathSlug))) continue;
+      urls.push({
+        loc: `${cleanBase}${pathSlug}`,
+        lastmod: (item.updatedAt || item.publishedAt || new Date().toISOString()).slice(0, 10),
+        changefreq: defaultChangefreq,
+        priority: "0.75",
+      });
+    }
   }
 
   const xmlItems = urls

@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { PageType } from '../types';
 import { COMPANY_DETAILS, SERVICES_LIST } from '../data/solarData';
+import { resolveSolarAsset } from '../data/assetMap';
 import { RejoyLogo } from './RejoyLogo';
 import { useCMS } from '../context/CMSContext';
 import type { MenuItemRecord } from '../types/cms';
@@ -108,6 +109,14 @@ export const Header: React.FC<HeaderProps> = ({
   const menuItems = cms?.headerMenu || [];
   const navLinks = menuItems.filter((m) => m.itemType !== 'cta' && m.isEnabled);
   const ctaItems = menuItems.filter((m) => m.itemType === 'cta' && m.isEnabled);
+  const servicesList =
+    cms?.services && cms.services.length > 0
+      ? cms.services.map((s, idx) => ({
+          ...s,
+          page: s.page as PageType,
+          imageUrl: resolveSolarAsset(s.imageUrl, s.assetKey, SERVICES_LIST[idx]?.imageUrl || ''),
+        }))
+      : SERVICES_LIST;
 
   const isMenuItemActive = (item: MenuItemRecord): boolean => {
     if (item.pageKey && item.pageKey === currentPage) return true;
@@ -178,7 +187,7 @@ export const Header: React.FC<HeaderProps> = ({
                   </button>
                 </div>
                 <div className="grid grid-cols-2 gap-3">
-                  {SERVICES_LIST.map((srv) => (
+                  {servicesList.map((srv) => (
                     <button
                       key={srv.id}
                       onClick={() => handleNavClick(srv.page)}
@@ -299,7 +308,7 @@ export const Header: React.FC<HeaderProps> = ({
               </div>
 
               <div className="grid grid-cols-2 gap-3 mb-4">
-                {SERVICES_LIST.map((srv) => (
+                {servicesList.map((srv) => (
                   <button
                     key={srv.id}
                     onClick={() => handleNavClick(srv.page)}

@@ -92,14 +92,16 @@ export const SEOHeadAndSchema: React.FC<SEOHeadAndSchemaProps> = ({
   }, [currentPage, currentPath, cms]);
 
   const settings = cms?.settings;
-  const companyName = settings?.name || COMPANY_DETAILS.name;
+  const companyDetails = cms?.companyDetails;
+  const faqData = cms?.faqs && cms.faqs.length > 0 ? cms.faqs : FAQ_DATA;
+  const companyName = settings?.name || companyDetails?.name || COMPANY_DETAILS.name;
   const logoUrl = settings?.logoUrl || 'https://erp.rejoysolarpower.com/logo-dark.png';
-  const phone = settings?.phone || COMPANY_DETAILS.phone;
-  const email = settings?.email || COMPANY_DETAILS.email;
-  const address = settings?.address || COMPANY_DETAILS.address;
-  const city = settings?.city || COMPANY_DETAILS.city;
-  const state = settings?.state || COMPANY_DETAILS.state;
-  const pincode = settings?.pincode || COMPANY_DETAILS.pincode;
+  const phone = settings?.phone || companyDetails?.phone || COMPANY_DETAILS.phone;
+  const email = settings?.email || companyDetails?.email || COMPANY_DETAILS.email;
+  const address = settings?.address || companyDetails?.address || COMPANY_DETAILS.address;
+  const city = settings?.city || companyDetails?.city || COMPANY_DETAILS.city;
+  const state = settings?.state || companyDetails?.state || COMPANY_DETAILS.state;
+  const pincode = settings?.pincode || companyDetails?.pincode || COMPANY_DETAILS.pincode;
 
   const organizationSchema = {
     '@context': 'https://schema.org',
@@ -154,8 +156,8 @@ export const SEOHeadAndSchema: React.FC<SEOHeadAndSchemaProps> = ({
     openingHours: 'Mo-Sa 09:30-19:30',
     aggregateRating: {
       '@type': 'AggregateRating',
-      ratingValue: COMPANY_DETAILS.rating,
-      reviewCount: COMPANY_DETAILS.reviewsCount,
+      ratingValue: companyDetails?.rating ?? COMPANY_DETAILS.rating,
+      reviewCount: companyDetails?.reviewsCount ?? COMPANY_DETAILS.reviewsCount,
     },
   };
 
@@ -174,7 +176,7 @@ export const SEOHeadAndSchema: React.FC<SEOHeadAndSchemaProps> = ({
   const faqSchema = {
     '@context': 'https://schema.org',
     '@type': 'FAQPage',
-    mainEntity: FAQ_DATA.map((item) => ({
+    mainEntity: faqData.map((item) => ({
       '@type': 'Question',
       name: item.question,
       acceptedAnswer: {

@@ -1,6 +1,8 @@
 import React, { useState } from 'react';
 import { PageType } from '../types';
 import { PROJECTS_DATA } from '../data/solarData';
+import { resolveSolarAsset } from '../data/assetMap';
+import { useCMS } from '../context/CMSContext';
 import { CheckCircle2, ArrowRight } from 'lucide-react';
 
 interface ProjectsPageProps {
@@ -9,9 +11,18 @@ interface ProjectsPageProps {
 }
 
 export const ProjectsPage: React.FC<ProjectsPageProps> = ({ onNavigate, onOpenQuoteModal }) => {
+  const { cms } = useCMS();
   const [filter, setFilter] = useState<'All' | 'Residential' | 'Commercial' | 'Industrial'>('All');
 
-  const filteredProjects = PROJECTS_DATA.filter((p) => filter === 'All' || p.category === filter);
+  const projectsList =
+    cms?.projects && cms.projects.length > 0
+      ? cms.projects.map((p, idx) => ({
+          ...p,
+          imageUrl: resolveSolarAsset(p.imageUrl, p.assetKey, PROJECTS_DATA[idx]?.imageUrl || ''),
+        }))
+      : PROJECTS_DATA;
+
+  const filteredProjects = projectsList.filter((p) => filter === 'All' || p.category === filter);
 
   return (
     <div className="pt-28 pb-16 space-y-12">

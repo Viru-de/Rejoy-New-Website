@@ -39,7 +39,9 @@ const REQUIRED_TABLES = [
 
 // Order matters for clean deletion/insertion (children first for DELETE, parents first for INSERT)
 const RESTORE_TABLE_ORDER: Array<{ table: string; autoIncrement: boolean; dateCols: string[] }> = [
-  { table: "roles", autoIncrement: true, dateCols: [] },
+  { table: "roles", autoIncrement: true, dateCols: ["created_at"] },
+  { table: "admin_permissions", autoIncrement: true, dateCols: ["created_at"] },
+  { table: "admin_role_permissions", autoIncrement: false, dateCols: ["created_at"] },
   { table: "admin_users", autoIncrement: true, dateCols: ["last_login_at", "created_at", "updated_at"] },
   { table: "admin_sessions", autoIncrement: false, dateCols: ["expires_at", "created_at"] },
   { table: "password_resets", autoIncrement: true, dateCols: ["expires_at", "used_at", "created_at"] },
@@ -52,13 +54,27 @@ const RESTORE_TABLE_ORDER: Array<{ table: string; autoIncrement: boolean; dateCo
   { table: "blog_categories", autoIncrement: true, dateCols: [] },
   { table: "blog_tags", autoIncrement: true, dateCols: [] },
   { table: "blog_articles", autoIncrement: true, dateCols: ["published_at", "scheduled_at", "created_at", "updated_at"] },
+  { table: "blog_post_tags", autoIncrement: false, dateCols: [] },
   { table: "news_articles", autoIncrement: true, dateCols: ["published_at", "created_at", "updated_at"] },
   { table: "content_revisions", autoIncrement: true, dateCols: ["created_at"] },
   { table: "media_folders", autoIncrement: true, dateCols: ["created_at"] },
   { table: "media_library", autoIncrement: true, dateCols: ["created_at", "updated_at"] },
   { table: "seo_metadata", autoIncrement: true, dateCols: ["updated_at"] },
   { table: "slug_redirects", autoIncrement: true, dateCols: ["created_at"] },
+  { table: "schema_settings", autoIncrement: true, dateCols: ["updated_at"] },
+  { table: "sitemap_settings", autoIncrement: false, dateCols: ["updated_at"] },
+  { table: "company_details", autoIncrement: true, dateCols: ["created_at", "updated_at"] },
+  { table: "company_statistics", autoIncrement: true, dateCols: ["created_at", "updated_at"] },
+  { table: "hero_slides", autoIncrement: true, dateCols: ["created_at", "updated_at"] },
+  { table: "services", autoIncrement: true, dateCols: ["created_at", "updated_at"] },
+  { table: "team_members", autoIncrement: true, dateCols: ["created_at", "updated_at"] },
+  { table: "company_milestones", autoIncrement: true, dateCols: ["created_at", "updated_at"] },
+  { table: "projects", autoIncrement: true, dateCols: ["created_at", "updated_at"] },
+  { table: "faqs", autoIncrement: true, dateCols: ["created_at", "updated_at"] },
+  { table: "solar_subsidy_data", autoIncrement: true, dateCols: ["created_at", "updated_at"] },
+  { table: "district_locations", autoIncrement: true, dateCols: ["created_at", "updated_at"] },
   { table: "contact_leads", autoIncrement: true, dateCols: ["created_at"] },
+  { table: "solar_recommendations", autoIncrement: true, dateCols: ["created_at"] },
 ];
 
 function formatTimestamp(): string {

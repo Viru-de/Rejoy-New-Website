@@ -1,6 +1,7 @@
 import React from 'react';
 import { PageType } from '../types';
 import { COMPANY_DETAILS, TEAM_MEMBERS, OUR_BEGINNINGS } from '../data/solarData';
+import { resolveSolarAsset } from '../data/assetMap';
 import { useCMS } from '../context/CMSContext';
 import { Award, ShieldCheck, Zap, CheckCircle2, Trophy, Calendar } from 'lucide-react';
 
@@ -18,24 +19,41 @@ const DEFAULT_ASSET_PHOTOS: Record<string, string> = {
 export const AboutPage: React.FC<AboutPageProps> = () => {
   const { cms } = useCMS();
   const about = cms?.about;
-
-  const teamMembers =
+  const sourceTeam =
     about?.teamMembers && about.teamMembers.length > 0
-      ? about.teamMembers.map((m, idx) => ({
-          ...m,
-          resolvedPhoto:
-            m.photoUrl ||
-            (m.defaultAssetKey ? DEFAULT_ASSET_PHOTOS[m.defaultAssetKey] : '') ||
-            TEAM_MEMBERS[idx]?.photoUrl ||
-            '',
-        }))
-      : TEAM_MEMBERS.map((m) => ({
-          id: m.name,
-          name: m.name,
-          role: m.role,
-          experience: m.experience,
-          resolvedPhoto: m.photoUrl,
-        }));
+      ? about.teamMembers
+      : cms?.teamMembers && cms.teamMembers.length > 0
+        ? cms.teamMembers
+        : null;
+  const statsList =
+    about?.stats && about.stats.length > 0
+      ? about.stats
+      : cms?.stats && cms.stats.length > 0
+        ? cms.stats
+        : [];
+  const milestonesList =
+    about?.milestones && about.milestones.length > 0
+      ? about.milestones
+      : cms?.milestones && cms.milestones.length > 0
+        ? cms.milestones
+        : [];
+
+  const teamMembers = sourceTeam
+    ? sourceTeam.map((m, idx) => ({
+        ...m,
+        resolvedPhoto: resolveSolarAsset(
+          m.photoUrl,
+          m.defaultAssetKey,
+          (m.defaultAssetKey ? DEFAULT_ASSET_PHOTOS[m.defaultAssetKey] : '') || TEAM_MEMBERS[idx]?.photoUrl || ''
+        ),
+      }))
+    : TEAM_MEMBERS.map((m) => ({
+        id: m.name,
+        name: m.name,
+        role: m.role,
+        experience: m.experience,
+        resolvedPhoto: m.photoUrl,
+      }));
 
   return (
     <div className="pt-28 pb-16 space-y-16">
@@ -139,10 +157,10 @@ export const AboutPage: React.FC<AboutPageProps> = () => {
       </section>
 
       {/* Key Statistics Bar */}
-      {about?.stats && about.stats.length > 0 && (
+      {statsList.length > 0 && (
         <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="p-8 rounded-3xl bg-[#0B132B] text-white border border-slate-800 shadow-xl grid grid-cols-2 lg:grid-cols-4 gap-6 text-center">
-            {about.stats.map((st, idx) => (
+            {statsList.map((st, idx) => (
               <div key={idx} className="space-y-1">
                 <div className="text-2xl sm:text-3xl font-black text-[#FDB813] tabular-nums">{st.value}</div>
                 <div className="text-xs font-bold text-white">{st.label}</div>
@@ -154,13 +172,13 @@ export const AboutPage: React.FC<AboutPageProps> = () => {
       )}
 
       {/* Milestones Timeline */}
-      {about?.milestones && about.milestones.length > 0 && (
+      {milestonesList.length > 0 && (
         <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-6">
           <h2 className="text-2xl sm:text-3xl font-black font-poppins text-slate-900 dark:text-white">
             Company Milestones
           </h2>
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-5">
-            {about.milestones.map((ms, idx) => (
+            {milestonesList.map((ms, idx) => (
               <div
                 key={idx}
                 className="p-6 rounded-2xl bg-white dark:bg-[#0B132B] border border-slate-200 dark:border-slate-800 shadow-lg space-y-2"

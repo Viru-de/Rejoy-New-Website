@@ -1,13 +1,11 @@
+import "./server/env.js";
 import express from "express";
 import fs from "node:fs";
 import path from "node:path";
 import { createServer as createViteServer } from "vite";
 import { GoogleGenAI } from "@google/genai";
 
-import dotenv from "dotenv";
-dotenv.config();
-
-import { getDbStatus, initDatabase, isDbReady, UPLOADS_DIR } from "./server/db.js";
+import { execute, getDbStatus, initDatabase, isDbReady, UPLOADS_DIR } from "./server/db.js";
 import { registerAuthRoutes, syncEnvAdmin } from "./server/auth.js";
 import { registerPublicRoutes } from "./server/routes/publicRoutes.js";
 import { registerAdminRoutes } from "./server/routes/adminRoutes.js";
@@ -181,6 +179,34 @@ Keep the advice concise, corporate, encouraging, and technically sound.`;
         `• Your estimated payback period is approx ${paybackYears} years, yielding 20+ years of free clean energy.`;
     }
 
+    if (isDbReady()) {
+      try {
+        await execute(
+          `INSERT INTO solar_recommendations
+            (property_type, monthly_bill, units_consumed, roof_area, roof_type, city, provider, recommended_kw, estimated_cost, subsidy_amount, net_cost, annual_savings, payback_years, ai_analysis)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          [
+            String(propertyType || "Residential").slice(0, 64),
+            Math.round(bill),
+            Math.round(estUnits),
+            Math.round(roof),
+            String(roofType || "").slice(0, 64),
+            String(city || "").slice(0, 128),
+            String(provider || "").slice(0, 128),
+            recommendedKw,
+            estCost,
+            estSubsidy,
+            netCost,
+            estAnnualSavings,
+            String(paybackYears),
+            aiAnalysisText,
+          ]
+        );
+      } catch (dbErr) {
+        console.warn("Failed to persist solar recommendation:", dbErr);
+      }
+    }
+
     res.json({
       propertyType,
       recommendedKw,
@@ -249,8 +275,13 @@ app.use(async (req, res, next) => {
 async function startServer() {
   const dbReady = await initDatabase();
   if (dbReady) {
-    await syncEnvAdmin();
+    const provision = await syncEnvAdmin();
+    if (provision.status === "error") {
+      console.error("[Startup] Super Admin provisioning reported an error:", provision.reason);
+    }
     await scheduleAutomaticBackups();
+  } else {
+    console.warn("[Startup] Skipping Super Admin provisioning because MySQL is not connected.");
   }
 
   if (process.env.NODE_ENV !== "production") {

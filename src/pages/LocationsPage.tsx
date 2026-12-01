@@ -1,6 +1,7 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { PageType } from '../types';
 import { COMPANY_DETAILS } from '../data/solarData';
+import { useCMS } from '../context/CMSContext';
 import { MapPin, Phone, ShieldCheck, Sun, Zap, Building2, CheckCircle2, ArrowRight, Calculator, FileText, Search } from 'lucide-react';
 
 interface LocationsPageProps {
@@ -468,10 +469,23 @@ const CHHATTISGARH_CITIES: CityInfo[] = [
 ];
 
 export const LocationsPage: React.FC<LocationsPageProps> = ({ onNavigate, onOpenQuoteModal }) => {
-  const [selectedCity, setSelectedCity] = useState<CityInfo>(CHHATTISGARH_CITIES[0]);
+  const { cms } = useCMS();
+  const citiesList: CityInfo[] =
+    cms?.locations && cms.locations.length > 0 ? cms.locations : CHHATTISGARH_CITIES;
+  const [selectedCity, setSelectedCity] = useState<CityInfo>(citiesList[0]);
   const [searchQuery, setSearchQuery] = useState('');
 
-  const filteredCities = CHHATTISGARH_CITIES.filter(
+  useEffect(() => {
+    if (citiesList.length > 0) {
+      const updatedMatch = citiesList.find((c) => c.name === selectedCity?.name);
+      setSelectedCity(updatedMatch || citiesList[0]);
+    }
+  }, [cms?.locations]);
+
+  const companyPhone = cms?.settings?.phone || cms?.companyDetails?.phone || COMPANY_DETAILS.phone;
+  const companyPhoneRaw = (cms?.settings?.phone || cms?.companyDetails?.phoneRaw || COMPANY_DETAILS.phoneRaw).replace(/[^\d+]/g, '');
+
+  const filteredCities = citiesList.filter(
     (c) =>
       c.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
       c.district.toLowerCase().includes(searchQuery.toLowerCase()) ||
@@ -654,11 +668,11 @@ export const LocationsPage: React.FC<LocationsPageProps> = ({ onNavigate, onOpen
 
           <div className="flex items-center gap-3">
             <a
-              href={`tel:${COMPANY_DETAILS.phoneRaw}`}
+              href={`tel:${companyPhoneRaw}`}
               className="px-5 py-3 rounded-xl bg-white text-[#0B4F6C] font-bold text-xs flex items-center gap-2 hover:bg-slate-100 transition shadow-md"
             >
               <Phone className="w-4 h-4" />
-              <span>Call {COMPANY_DETAILS.phone}</span>
+              <span>Call {companyPhone}</span>
             </a>
             <button
               onClick={onOpenQuoteModal}

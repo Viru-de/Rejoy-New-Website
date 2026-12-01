@@ -1,6 +1,8 @@
 import mysql, { type Pool, type PoolConnection, type ResultSetHeader, type RowDataPacket } from "mysql2/promise";
 import fs from "node:fs";
 import path from "node:path";
+import { getEnvBool, getEnvString } from "./env.js";
+import { applySqlMigrationsFromDirectory, ensureLegacySchemaColumns, resolveMigrationsDir } from "./sqlMigrations.js";
 
 export const DATA_DIR = path.resolve(process.cwd(), process.env.CMS_DATA_DIR || "data");
 export const UPLOADS_DIR = path.resolve(process.cwd(), process.env.CMS_UPLOADS_DIR || "uploads");
@@ -34,12 +36,12 @@ export interface DbConfigSummary {
 }
 
 export function getMysqlConfig(): DbConfigSummary & { password: string } {
-  const host = (process.env.DB_HOST || "").trim();
-  const port = Number(process.env.DB_PORT || 3306);
-  const database = (process.env.DB_NAME || "").trim();
-  const user = (process.env.DB_USER || "").trim();
+  const host = getEnvString("DB_HOST");
+  const port = Number(getEnvString("DB_PORT", "3306")) || 3306;
+  const database = getEnvString("DB_NAME");
+  const user = getEnvString("DB_USER");
   const password = process.env.DB_PASSWORD ?? "";
-  const ssl = process.env.DB_SSL === "true";
+  const ssl = getEnvBool("DB_SSL", false);
 
   const configured = Boolean(host && database && user);
   return { configured, host, port, database, user, password, ssl };
@@ -80,6 +82,11 @@ export function getDbPool(): Pool {
 
 export function isDbReady(): boolean {
   return dbConnected;
+}
+
+export function setDbReady(ready: boolean, error: string | null = null): void {
+  dbConnected = ready;
+  dbLastError = error;
 }
 
 export function getDbStatus(): {
@@ -203,6 +210,7 @@ const MYSQL_SCHEMA_STATEMENTS: string[] = [
     password_hash VARCHAR(255) NOT NULL,
     role_id INT NOT NULL,
     is_active TINYINT(1) NOT NULL DEFAULT 1,
+    must_change_password TINYINT(1) NOT NULL DEFAULT 0,
     last_login_at DATETIME NULL,
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
@@ -447,13 +455,19 @@ export async function runMysqlSchemaMigrations(): Promise<void> {
   const conn = await getDbPool().getConnection();
   try {
     await conn.query("SELECT 1");
-    for (const stmt of MYSQL_SCHEMA_STATEMENTS) {
-      await conn.query(stmt);
+    const migrationsDir = resolveMigrationsDir();
+    if (fs.existsSync(migrationsDir)) {
+      await applySqlMigrationsFromDirectory(conn, migrationsDir);
+    } else {
+      for (const stmt of MYSQL_SCHEMA_STATEMENTS) {
+        await conn.query(stmt);
+      }
+      await ensureLegacySchemaColumns(conn);
+      await conn.execute(
+        "INSERT IGNORE INTO schema_migrations (id) VALUES (?)",
+        ["001_initial_cms_schema"]
+      );
     }
-    await conn.execute(
-      "INSERT IGNORE INTO schema_migrations (id) VALUES (?)",
-      ["001_initial_cms_schema"]
-    );
   } finally {
     conn.release();
   }
@@ -472,8 +486,12 @@ export async function initDatabase(options?: { skipAutoMigrate?: boolean }): Pro
     await runMysqlSchemaMigrations();
 
     if (!options?.skipAutoMigrate && process.env.AUTO_MIGRATE_SQLITE !== "false") {
-      const { autoMigrateFromSqliteIfNeeded } = await import("./migrateSqliteToMysql.js");
-      await autoMigrateFromSqliteIfNeeded();
+      try {
+        const { autoMigrateFromSqliteIfNeeded } = await import("./migrateSqliteToMysql.js");
+        await autoMigrateFromSqliteIfNeeded();
+      } catch (sqliteErr: any) {
+        console.warn("[MySQL] Legacy SQLite auto-migration skipped:", sqliteErr?.message || sqliteErr);
+      }
     }
 
     await seedInitialData();
@@ -490,7 +508,7 @@ export async function initDatabase(options?: { skipAutoMigrate?: boolean }): Pro
     dbLastError = isLocalHostRefused
       ? `${rawMsg} (localhost/127.0.0.1 is only reachable on the Hostinger server itself; set Hostinger's Remote MySQL hostname for external connections.)`
       : rawMsg;
-    console.log(`[MySQL] Not connected (${dbLastError}). Public defaults remain active; CMS admin/writes require MySQL.`);
+    console.error(`[MySQL] Initialization failed (${dbLastError}). Public defaults remain active; CMS admin/writes require MySQL.`);
     return false;
   }
 }

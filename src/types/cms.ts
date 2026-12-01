@@ -7,6 +7,7 @@ export interface AdminUser {
   role: AdminRoleName;
   roleLabel: string;
   isActive: boolean;
+  mustChangePassword?: boolean;
   lastLoginAt: string | null;
   createdAt: string;
 }
@@ -324,6 +325,102 @@ export interface SlugRedirectRecord {
   createdAt: string;
 }
 
+export interface CompanyDetailsRecord {
+  name: string;
+  legalName: string;
+  description: string;
+  phone: string;
+  phoneRaw: string;
+  whatsappRaw: string;
+  email: string;
+  emailSecondary: string;
+  address: string;
+  city: string;
+  state: string;
+  pincode: string;
+  developedBy: string;
+  erpUrl: string;
+  rating: number;
+  reviewsCount: number;
+}
+
+export interface HeroSlideCmsRecord {
+  id: string;
+  title: string;
+  subtitle: string;
+  description: string;
+  videoUrl: string;
+  imageUrl: string;
+  assetKey: string;
+  ctaText: string;
+  ctaPage: string;
+  targetPage: string;
+}
+
+export interface ServiceCmsRecord {
+  id: string;
+  title: string;
+  shortDesc: string;
+  detailedDesc: string;
+  imageUrl: string;
+  assetKey: string;
+  page: string;
+  badge: string;
+  features: string[];
+  techSpecs: Array<{ label: string; value: string }>;
+}
+
+export interface ProjectCmsRecord {
+  id: string;
+  title: string;
+  category: string;
+  capacityKw: number;
+  location: string;
+  description: string;
+  imageUrl: string;
+  assetKey: string;
+  completionYear: string;
+  co2SavedAnnualTons: number;
+  annualSavings: string;
+  paybackPeriod: string;
+  clientName: string;
+  highlights: string[];
+}
+
+export interface FaqCmsRecord {
+  id: string;
+  category: string;
+  question: string;
+  answer: string;
+}
+
+export interface SubsidyCmsRecord {
+  stateKey: string;
+  state: string;
+  capacityLimitKw: number;
+  subsidyRatePerKw: number;
+  maxSubsidyAmount: number;
+  eligibility: string[];
+  documentsRequired: string[];
+  processSteps: string[];
+  officialPortalUrl: string;
+}
+
+export interface DistrictLocationCmsRecord {
+  cityKey: string;
+  name: string;
+  district: string;
+  solarRadiation: string;
+  avgSunHours: string;
+  installationsCount: string;
+  mwCapacity: string;
+  discomOffice: string;
+  credaOffice: string;
+  popularAreas: string[];
+  description: string;
+  subsidyHighlights: string;
+}
+
 export interface PublicCmsBootstrap {
   version: number;
   settings: CompanySettingsConfig;
@@ -336,4 +433,14 @@ export interface PublicCmsBootstrap {
   news: NewsArticleRecord[];
   seoList: SeoMetadataRecord[];
   redirects: SlugRedirectRecord[];
+  companyDetails?: CompanyDetailsRecord | null;
+  stats?: AboutStatItem[];
+  heroSlides?: HeroSlideCmsRecord[];
+  services?: ServiceCmsRecord[];
+  projects?: ProjectCmsRecord[];
+  faqs?: FaqCmsRecord[];
+  subsidies?: SubsidyCmsRecord[];
+  locations?: DistrictLocationCmsRecord[];
+  teamMembers?: AboutTeamMember[];
+  milestones?: AboutMilestone[];
 }

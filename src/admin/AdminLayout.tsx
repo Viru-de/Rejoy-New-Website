@@ -14,6 +14,7 @@ import {
   ExternalLink,
   X,
   PanelLeft,
+  AlertTriangle,
 } from 'lucide-react';
 import type { AdminUser } from '../types/cms';
 import { RejoyLogo } from '../components/RejoyLogo';
@@ -212,6 +213,22 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
         </header>
 
         <main className="flex-1 p-4 sm:p-6 max-w-7xl w-full mx-auto">
+          {user.mustChangePassword && section !== 'settings' && (
+            <div className="mb-4 p-3.5 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-700 flex flex-wrap items-center justify-between gap-3 text-xs text-amber-900 dark:text-amber-200">
+              <div className="flex items-center gap-2.5">
+                <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
+                <span>
+                  <strong>Security Notice:</strong> Please update your initial admin password in Settings &amp; Users.
+                </span>
+              </div>
+              <button
+                onClick={() => setSection('settings')}
+                className="px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-bold transition"
+              >
+                Change Password
+              </button>
+            </div>
+          )}
           {renderContent()}
         </main>
       </div>

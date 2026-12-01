@@ -10,7 +10,9 @@
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
-    "migrate:mysql": "tsx server/migrateSqliteToMysql.ts"
+    "migrate:mysql": "tsx server/migrateSqliteToMysql.ts",
+    "migrate:sql": "tsx server/runSqlMigrations.ts",
+    "admin:create": "tsx server/createSuperAdmin.ts"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",

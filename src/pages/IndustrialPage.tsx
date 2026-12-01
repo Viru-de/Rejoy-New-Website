@@ -1,6 +1,8 @@
 import React from 'react';
 import { PageType } from '../types';
 import { SERVICES_DATA } from '../data/solarData';
+import { resolveSolarAsset } from '../data/assetMap';
+import { useCMS } from '../context/CMSContext';
 import { CheckCircle2, Factory, Zap, ShieldCheck, Cpu, Gauge, Globe } from 'lucide-react';
 
 interface IndustrialPageProps {
@@ -9,7 +11,15 @@ interface IndustrialPageProps {
 }
 
 export const IndustrialPage: React.FC<IndustrialPageProps> = ({ onNavigate, onOpenQuoteModal }) => {
-  const service = SERVICES_DATA.find((s) => s.id === 'industrial') || SERVICES_DATA[2];
+  const { cms } = useCMS();
+  const servicesList =
+    cms?.services && cms.services.length > 0
+      ? cms.services.map((s, idx) => ({
+          ...s,
+          imageUrl: resolveSolarAsset(s.imageUrl, s.assetKey, SERVICES_DATA[idx]?.imageUrl || ''),
+        }))
+      : SERVICES_DATA;
+  const service = servicesList.find((s) => s.id === 'industrial') || servicesList[2];
 
   return (
     <div className="pt-28 pb-16 space-y-16">
