@@ -9,7 +9,9 @@ import { ensureLegacySchemaColumns } from "./sqlMigrations.js";
 import type { AdminRoleName, AdminUser } from "../src/types/cms.js";
 
 export const SESSION_COOKIE_NAME = "rejoy_admin_sid";
+export const SETUP_COOKIE_NAME = "rejoy_setup_sid";
 const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
+const SETUP_TTL_MS = 15 * 60 * 1000; // 15 minutes
 const RESET_TTL_MS = 30 * 60 * 1000; // 30 minutes
 
 export interface AuthenticatedRequest extends Request {
@@ -35,7 +37,16 @@ interface RateLimitEntry {
 
 const loginAttempts = new Map<string, RateLimitEntry>();
 const MAX_LOGIN_ATTEMPTS = 8;
+const MAX_PROVISION_ATTEMPTS = 5;
 const RATE_WINDOW_MS = 15 * 60 * 1000;
+
+interface SetupChallenge {
+  csrfToken: string;
+  ip: string;
+  expiresAt: number;
+}
+
+const setupChallenges = new Map<string, SetupChallenge>();
 
 function getClientIp(req: Request): string {
   const xff = req.headers["x-forwarded-for"];
@@ -45,13 +56,13 @@ function getClientIp(req: Request): string {
   return req.ip || req.socket?.remoteAddress || "unknown";
 }
 
-function checkRateLimit(key: string): { allowed: boolean; retryAfterSec: number } {
+function checkRateLimit(key: string, maxAttempts = MAX_LOGIN_ATTEMPTS): { allowed: boolean; retryAfterSec: number } {
   const now = Date.now();
   const entry = loginAttempts.get(key);
   if (!entry || now > entry.resetAt) {
     return { allowed: true, retryAfterSec: 0 };
   }
-  if (entry.count >= MAX_LOGIN_ATTEMPTS) {
+  if (entry.count >= maxAttempts) {
     return { allowed: false, retryAfterSec: Math.max(1, Math.ceil((entry.resetAt - now) / 1000)) };
   }
   return { allowed: true, retryAfterSec: 0 };
@@ -74,6 +85,31 @@ function recordFailedAttempt(key: string): void {
 
 function clearRateLimit(key: string): void {
   loginAttempts.delete(key);
+}
+
+function constantTimeEquals(a: string, b: string): boolean {
+  const hashA = crypto.createHash("sha256").update(a, "utf8").digest();
+  const hashB = crypto.createHash("sha256").update(b, "utf8").digest();
+  return crypto.timingSafeEqual(hashA, hashB);
+}
+
+export function validateStrongPassword(password: string): string | null {
+  if (password.length < 12 || password.length > 128) {
+    return "Password must be between 12 and 128 characters long.";
+  }
+  if (!/[A-Z]/.test(password)) {
+    return "Password must include at least one uppercase letter.";
+  }
+  if (!/[a-z]/.test(password)) {
+    return "Password must include at least one lowercase letter.";
+  }
+  if (!/[0-9]/.test(password)) {
+    return "Password must include at least one number.";
+  }
+  if (!/[^A-Za-z0-9]/.test(password)) {
+    return "Password must include at least one special character.";
+  }
+  return null;
 }
 
 export function hashPassword(password: string): string {
@@ -127,10 +163,9 @@ function isHttpsRequest(req: Request): boolean {
   return Boolean(req.secure);
 }
 
-export function setSessionCookie(res: Response, req: Request, sessionId: string): void {
-  const maxAgeSec = Math.floor(SESSION_TTL_MS / 1000);
+function buildCookieString(name: string, value: string, req: Request, maxAgeSec: number): string {
   const parts = [
-    `${SESSION_COOKIE_NAME}=${encodeURIComponent(sessionId)}`,
+    `${name}=${value}`,
     "Path=/",
     "HttpOnly",
     `Max-Age=${maxAgeSec}`,
@@ -140,22 +175,25 @@ export function setSessionCookie(res: Response, req: Request, sessionId: string)
   } else {
     parts.push("SameSite=Lax");
   }
-  res.setHeader("Set-Cookie", parts.join("; "));
+  return parts.join("; ");
+}
+
+export function setSessionCookie(res: Response, req: Request, sessionId: string): void {
+  const maxAgeSec = Math.floor(SESSION_TTL_MS / 1000);
+  res.append("Set-Cookie", buildCookieString(SESSION_COOKIE_NAME, encodeURIComponent(sessionId), req, maxAgeSec));
 }
 
 export function clearSessionCookie(res: Response, req: Request): void {
-  const parts = [
-    `${SESSION_COOKIE_NAME}=`,
-    "Path=/",
-    "HttpOnly",
-    "Max-Age=0",
-  ];
-  if (isHttpsRequest(req)) {
-    parts.push("Secure", "SameSite=None", "Partitioned");
-  } else {
-    parts.push("SameSite=Lax");
-  }
-  res.setHeader("Set-Cookie", parts.join("; "));
+  res.append("Set-Cookie", buildCookieString(SESSION_COOKIE_NAME, "", req, 0));
+}
+
+function setSetupCookie(res: Response, req: Request, setupSid: string): void {
+  const maxAgeSec = Math.floor(SETUP_TTL_MS / 1000);
+  res.append("Set-Cookie", buildCookieString(SETUP_COOKIE_NAME, encodeURIComponent(setupSid), req, maxAgeSec));
+}
+
+function clearSetupCookie(res: Response, req: Request): void {
+  res.append("Set-Cookie", buildCookieString(SETUP_COOKIE_NAME, "", req, 0));
 }
 
 export async function logAdminActivity(
@@ -187,6 +225,11 @@ export interface AdminProvisionResult {
 }
 
 export async function syncEnvAdmin(): Promise<AdminProvisionResult> {
+  if (getEnvString("ADMIN_AUTO_PROVISION").toLowerCase() === "false") {
+    console.info("[CMS Auth] Startup Super Admin auto-provisioning disabled (ADMIN_AUTO_PROVISION=false).");
+    return { status: "skipped", reason: "auto_provision_disabled" };
+  }
+
   const dbCfg = getMysqlConfig();
   if (!dbCfg.configured) {
     console.warn("[CMS Auth] Skipping Super Admin provisioning: MySQL environment variables are not configured.");
@@ -354,14 +397,95 @@ export async function syncEnvAdmin(): Promise<AdminProvisionResult> {
   }
 }
 
-async function getNeedsBootstrap(conn?: PoolConnection): Promise<boolean> {
+function getProvisionEnvConfig(): {
+  envEmail: string;
+  envPassword: string;
+  envConfigured: boolean;
+} {
+  const envEmail = getEnvString("ADMIN_EMAIL").toLowerCase();
   const envPassword = getEnvString("ADMIN_PASSWORD");
-  if (envPassword && envPassword !== "CHANGE_ME" && envPassword.length >= 8) return false;
-  const sql = conn
-    ? "SELECT COUNT(*) as c FROM admin_users FOR UPDATE"
-    : "SELECT COUNT(*) as c FROM admin_users";
-  const row = await queryOne<{ c: number }>(sql, [], conn);
-  return Number(row?.c || 0) === 0;
+  const validEmail = Boolean(envEmail && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(envEmail));
+  const validSecret = Boolean(envPassword && envPassword !== "CHANGE_ME" && envPassword.length >= 8);
+  return {
+    envEmail,
+    envPassword,
+    envConfigured: validEmail && validSecret,
+  };
+}
+
+async function hasExistingSuperAdmin(conn?: PoolConnection): Promise<boolean> {
+  const row = await queryOne<{ id: number }>(
+    `SELECT u.id
+     FROM admin_users u
+     LEFT JOIN roles r ON r.id = u.role_id
+     WHERE r.name = 'super_admin' OR u.role_id = 1
+     LIMIT 1`,
+    [],
+    conn
+  );
+  return Boolean(row);
+}
+
+function issueSetupChallenge(req: Request, res: Response): string {
+  const now = Date.now();
+  if (setupChallenges.size > 500) {
+    for (const [sid, entry] of setupChallenges.entries()) {
+      if (now > entry.expiresAt) setupChallenges.delete(sid);
+    }
+  }
+  const setupSid = crypto.randomBytes(32).toString("hex");
+  const csrfToken = crypto.randomBytes(24).toString("hex");
+  setupChallenges.set(setupSid, {
+    csrfToken,
+    ip: getClientIp(req),
+    expiresAt: now + SETUP_TTL_MS,
+  });
+  setSetupCookie(res, req, setupSid);
+  return csrfToken;
+}
+
+function verifyRequestOrigin(req: Request, res: Response): boolean {
+  const origin = req.headers.origin;
+  const forwardedHost = req.headers["x-forwarded-host"];
+  const host = (typeof forwardedHost === "string" ? forwardedHost.split(",")[0].trim() : req.headers.host) || "";
+
+  if (origin && host) {
+    try {
+      const originHost = new URL(origin).host;
+      if (originHost !== host) {
+        res.status(403).json({ error: "Cross-origin request rejected." });
+        return false;
+      }
+    } catch {
+      res.status(403).json({ error: "Invalid request origin." });
+      return false;
+    }
+  }
+  return true;
+}
+
+function verifySetupCsrfAndOrigin(req: Request, res: Response): string | null {
+  if (!verifyRequestOrigin(req, res)) {
+    return null;
+  }
+  const cookies = parseCookies(req);
+  const setupSid = cookies[SETUP_COOKIE_NAME];
+  const headerCsrf = String(req.headers["x-csrf-token"] || "");
+  if (!setupSid || !headerCsrf) {
+    res.status(403).json({ error: "Missing setup CSRF verification token or session cookie." });
+    return null;
+  }
+  const challenge = setupChallenges.get(setupSid);
+  if (!challenge || Date.now() > challenge.expiresAt) {
+    if (challenge) setupChallenges.delete(setupSid);
+    res.status(403).json({ error: "Setup session expired. Refresh the page and try again." });
+    return null;
+  }
+  if (!constantTimeEquals(headerCsrf, challenge.csrfToken)) {
+    res.status(403).json({ error: "Invalid setup CSRF token." });
+    return null;
+  }
+  return setupSid;
 }
 
 async function createSessionForUser(
@@ -576,20 +700,22 @@ async function trySendResetEmail(toEmail: string, resetUrl: string): Promise<boo
 }
 
 export function registerAuthRoutes(app: Express): void {
-  // Auth session status & bootstrap check
+  // Auth session status & read-only provisioning availability check
   app.get(
     "/api/admin/auth/status",
     asyncHandler(async (req, res) => {
       const auth = await getAuthenticatedSessionFromRequest(req);
       if (!auth) {
-        const countRow = await queryOne<{ c: number }>("SELECT COUNT(*) as c FROM admin_users");
-        if (Number(countRow?.c || 0) === 0 && getEnvString("ADMIN_PASSWORD").length >= 8) {
-          await syncEnvAdmin();
-        }
-        const needsBootstrap = await getNeedsBootstrap();
+        const [hasSuperAdmin, cfg] = await Promise.all([
+          hasExistingSuperAdmin(),
+          Promise.resolve(getProvisionEnvConfig()),
+        ]);
         res.json({
           authenticated: false,
-          needsBootstrap,
+          needsBootstrap: false,
+          canProvision: !hasSuperAdmin && cfg.envConfigured,
+          hasSuperAdmin,
+          envConfigured: cfg.envConfigured,
           user: null,
           csrfToken: null,
         });
@@ -598,83 +724,231 @@ export function registerAuthRoutes(app: Express): void {
       res.json({
         authenticated: true,
         needsBootstrap: false,
+        canProvision: false,
+        hasSuperAdmin: true,
+        envConfigured: true,
         user: auth.user,
         csrfToken: auth.session.csrfToken,
       });
     })
   );
 
-  // First-run Super Admin setup (only when no admin exists and valid ADMIN_PASSWORD env is unset)
-  app.post(
-    "/api/admin/auth/bootstrap",
+  // Protected Setup Status (issues HttpOnly setup cookie + CSRF token ONLY while no Super Admin exists)
+  app.get(
+    "/api/admin/auth/provision-status",
     asyncHandler(async (req, res) => {
-      const name = String(req.body?.name || "").trim();
-      const email = String(req.body?.email || "").trim().toLowerCase();
-      const password = String(req.body?.password || "");
+      const [hasSuperAdmin, cfg] = await Promise.all([
+        hasExistingSuperAdmin(),
+        Promise.resolve(getProvisionEnvConfig()),
+      ]);
 
-      if (!name || name.length < 2) {
-        res.status(400).json({ error: "Full name is required." });
-        return;
-      }
-      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-        res.status(400).json({ error: "Valid email address is required." });
-        return;
-      }
-      if (password.length < 8) {
-        res.status(400).json({ error: "Password must be at least 8 characters long." });
-        return;
-      }
-
-      const roleRow = await queryOne<{ id: number; name: AdminRoleName; label: string }>(
-        "SELECT id, name, label FROM roles WHERE name = 'super_admin'"
-      );
-      if (!roleRow) {
-        res.status(500).json({ error: "Super Admin role is not seeded in database." });
+      if (hasSuperAdmin || !cfg.envConfigured) {
+        clearSetupCookie(res, req);
+        res.json({
+          canProvision: false,
+          hasSuperAdmin,
+          envConfigured: cfg.envConfigured,
+          csrfToken: null,
+        });
         return;
       }
 
-      const pwHash = hashPassword(password);
-      const userId = await withTransaction(async (conn) => {
-        const canBootstrap = await getNeedsBootstrap(conn);
-        if (!canBootstrap) {
-          return -1;
-        }
-        const info = await execute(
-          "INSERT INTO admin_users (name, email, password_hash, role_id, is_active, last_login_at) VALUES (?, ?, ?, ?, 1, NOW())",
-          [name, email, pwHash, roleRow.id],
-          conn
-        );
-        return Number(info.insertId);
+      const csrfToken = issueSetupChallenge(req, res);
+      res.json({
+        canProvision: true,
+        hasSuperAdmin: false,
+        envConfigured: true,
+        csrfToken,
       });
+    })
+  );
 
-      if (userId <= 0) {
-        res.status(403).json({ error: "Admin bootstrap is already completed." });
+  // Protected One-Time Super Admin Provisioning (requires ADMIN_EMAIL + ADMIN_PASSWORD verification, CSRF, and rate limiting)
+  app.post(
+    "/api/admin/auth/provision",
+    asyncHandler(async (req, res) => {
+      const ip = getClientIp(req);
+      const limitKey = `provision:${ip}`;
+      const limit = checkRateLimit(limitKey, MAX_PROVISION_ATTEMPTS);
+      if (!limit.allowed) {
+        res.setHeader("Retry-After", String(limit.retryAfterSec));
+        res.status(429).json({
+          error: `Too many provisioning attempts. Try again in ${limit.retryAfterSec} seconds.`,
+        });
         return;
       }
 
-      const { sessionId, csrfToken } = await createSessionForUser(userId, req);
+      const setupSid = verifySetupCsrfAndOrigin(req, res);
+      if (!setupSid) {
+        recordFailedAttempt(limitKey);
+        return;
+      }
+
+      const cfg = getProvisionEnvConfig();
+      if (!cfg.envConfigured) {
+        res.status(503).json({
+          error: "Super Admin provisioning requires valid ADMIN_EMAIL and ADMIN_PASSWORD environment variables on the server.",
+        });
+        return;
+      }
+
+      const submittedEmail = String(req.body?.email || "").trim().toLowerCase();
+      const setupPassword = String(req.body?.setupPassword || "");
+      const name = String(req.body?.name || "Super Admin").trim() || "Super Admin";
+      const newPassword = String(req.body?.newPassword || "");
+      const confirmPassword = String(req.body?.confirmPassword || "");
+
+      if (!submittedEmail || !setupPassword) {
+        recordFailedAttempt(limitKey);
+        res.status(400).json({ error: "Configured admin email and setup verification password are required." });
+        return;
+      }
+
+      // Authenticate caller against server-side ADMIN_EMAIL and ADMIN_PASSWORD using constant-time comparison
+      const emailMatches = constantTimeEquals(submittedEmail, cfg.envEmail);
+      const secretMatches = constantTimeEquals(setupPassword, cfg.envPassword);
+      if (!emailMatches || !secretMatches) {
+        recordFailedAttempt(limitKey);
+        res.status(401).json({ error: "Verification failed: configured admin email or setup password is incorrect." });
+        return;
+      }
+
+      if (name.length < 2 || name.length > 120) {
+        res.status(400).json({ error: "Display name must be between 2 and 120 characters." });
+        return;
+      }
+
+      const passwordError = validateStrongPassword(newPassword);
+      if (passwordError) {
+        res.status(400).json({ error: passwordError });
+        return;
+      }
+      if (newPassword !== confirmPassword) {
+        res.status(400).json({ error: "New password and confirmation do not match." });
+        return;
+      }
+
+      const pwHash = hashPassword(newPassword);
+      if (!verifyPassword(newPassword, pwHash)) {
+        res.status(500).json({ error: "Password verification failed during hashing." });
+        return;
+      }
+
+      let createdUserId = 0;
+      try {
+        createdUserId = await withTransaction(async (conn) => {
+          const existingSuper = await queryOne<{ id: number }>(
+            `SELECT u.id
+             FROM admin_users u
+             LEFT JOIN roles r ON r.id = u.role_id
+             WHERE r.name = 'super_admin' OR u.role_id = 1
+             LIMIT 1
+             FOR UPDATE`,
+            [],
+            conn
+          );
+          if (existingSuper) {
+            const err: any = new Error("Super Admin provisioning is permanently disabled because a Super Admin already exists.");
+            err.status = 403;
+            throw err;
+          }
+
+          const roleRow = await queryOne<{ id: number; name: string }>(
+            "SELECT id, name FROM roles WHERE id = 1 LIMIT 1",
+            [],
+            conn
+          );
+          if (!roleRow || roleRow.name !== "super_admin") {
+            const err: any = new Error("Required Super Admin role (role_id = 1) is not seeded in the roles table.");
+            err.status = 500;
+            throw err;
+          }
+
+          const colRow = await queryOne<{ c: number }>(
+            `SELECT COUNT(*) AS c
+             FROM INFORMATION_SCHEMA.COLUMNS
+             WHERE TABLE_SCHEMA = DATABASE()
+               AND TABLE_NAME = 'admin_users'
+               AND COLUMN_NAME = 'must_change_password'`,
+            [],
+            conn
+          );
+          if (Number(colRow?.c || 0) === 0) {
+            const err: any = new Error("Database schema requires admin_users.must_change_password column.");
+            err.status = 500;
+            throw err;
+          }
+
+          const duplicateEmail = await queryOne<{ id: number }>(
+            "SELECT id FROM admin_users WHERE LOWER(email) = ? LIMIT 1 FOR UPDATE",
+            [cfg.envEmail],
+            conn
+          );
+          if (duplicateEmail) {
+            const err: any = new Error("An account with the configured ADMIN_EMAIL already exists.");
+            err.status = 409;
+            throw err;
+          }
+
+          const info = await execute(
+            `INSERT INTO admin_users (name, email, password_hash, role_id, is_active, must_change_password)
+             VALUES (?, ?, ?, 1, 1, 1)`,
+            [name, cfg.envEmail, pwHash],
+            conn
+          );
+          return Number(info.insertId);
+        });
+      } catch (err: any) {
+        if (err?.status) {
+          res.status(err.status).json({ error: err.message });
+          return;
+        }
+        if (err?.code === "ER_DUP_ENTRY") {
+          res.status(409).json({ error: "Super Admin provisioning has already been completed." });
+          return;
+        }
+        throw err;
+      }
+
+      // Permanently invalidate all active setup challenges & clear setup cookie
+      setupChallenges.clear();
+      clearSetupCookie(res, req);
+      clearRateLimit(limitKey);
+
+      const { sessionId, csrfToken } = await createSessionForUser(createdUserId, req);
       setSessionCookie(res, req, sessionId);
 
       const userRow = await queryOne<any>(
         `SELECT u.*, r.name as role_name, r.label as role_label
          FROM admin_users u JOIN roles r ON r.id = u.role_id
          WHERE u.id = ?`,
-        [userId]
+        [createdUserId]
       );
 
       await logAdminActivity(
-        userId,
+        createdUserId,
         name,
-        roleRow.name,
-        "bootstrap",
+        "super_admin",
+        "provision",
         "admin_user",
-        userId,
-        "Initial Super Admin created",
-        getClientIp(req)
+        createdUserId,
+        `Super Admin provisioned via protected setup for ${cfg.envEmail}`,
+        ip
       );
+
       res.status(201).json({
         user: mapUserRow(userRow),
         csrfToken,
+      });
+    })
+  );
+
+  // Legacy unauthenticated bootstrap endpoint is permanently disabled
+  app.post(
+    "/api/admin/auth/bootstrap",
+    asyncHandler(async (_req, res) => {
+      res.status(403).json({
+        error: "Unauthenticated bootstrap is disabled. Use the protected /admin/setup provisioning flow.",
       });
     })
   );

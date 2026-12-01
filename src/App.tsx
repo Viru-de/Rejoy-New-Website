@@ -34,6 +34,7 @@ import { DynamicPage } from './pages/DynamicPage';
 
 // Admin CMS Views
 import { AdminLoginPage } from './admin/AdminLoginPage';
+import { AdminSetupPage } from './admin/AdminSetupPage';
 import { AdminLayout } from './admin/AdminLayout';
 import { fetchAuthStatus } from './admin/api';
 
@@ -163,6 +164,23 @@ export default function App() {
   }, [currentPath, adminUser, navigateUrl]);
 
   // Standalone Admin Routes (without public website Header/Footer)
+  if (currentPath === '/admin/setup') {
+    return (
+      <AdminSetupPage
+        onProvisioned={(user) => {
+          setAdminUser(user);
+          setAuthChecked(true);
+          navigateUrl('/admin/dashboard');
+        }}
+        onNavigateLogin={() => navigateUrl('/admin/login')}
+        onNavigateHome={() => {
+          refreshCms();
+          navigateUrl('/');
+        }}
+      />
+    );
+  }
+
   if (currentPath === '/admin' || currentPath === '/admin/login') {
     return (
       <AdminLoginPage
@@ -171,6 +189,7 @@ export default function App() {
           setAuthChecked(true);
           navigateUrl('/admin/dashboard');
         }}
+        onOpenSetup={() => navigateUrl('/admin/setup')}
         onNavigateHome={() => {
           refreshCms();
           navigateUrl('/');

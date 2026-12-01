@@ -1,25 +1,27 @@
 import React, { useEffect, useState } from 'react';
-import { Lock, Mail, User, ArrowLeft, ShieldCheck, CheckCircle2, KeyRound } from 'lucide-react';
+import { Lock, Mail, ArrowLeft, ShieldCheck, CheckCircle2, KeyRound } from 'lucide-react';
 import { RejoyLogo } from '../components/RejoyLogo';
 import { adminFetch, fetchAuthStatus, setCsrfToken } from './api';
 import type { AdminUser } from '../types/cms';
 
 interface AdminLoginPageProps {
   onAuthenticated: (user: AdminUser) => void;
+  onOpenSetup?: () => void;
   onNavigateHome: () => void;
 }
 
 export const AdminLoginPage: React.FC<AdminLoginPageProps> = ({
   onAuthenticated,
+  onOpenSetup,
   onNavigateHome,
 }) => {
-  const [mode, setMode] = useState<'login' | 'bootstrap' | 'forgot' | 'reset'>('login');
+  const [mode, setMode] = useState<'login' | 'forgot' | 'reset'>('login');
   const [loading, setLoading] = useState(true);
+  const [canProvision, setCanProvision] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
 
-  const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [resetToken, setResetToken] = useState('');
@@ -40,11 +42,8 @@ export const AdminLoginPage: React.FC<AdminLoginPageProps> = ({
           onAuthenticated(status.user);
           return;
         }
-        if (status.needsBootstrap) {
-          setMode('bootstrap');
-        } else {
-          setMode('login');
-        }
+        setCanProvision(Boolean(status.canProvision));
+        setMode('login');
       })
       .catch((err: any) => {
         setMode('login');
@@ -69,24 +68,6 @@ export const AdminLoginPage: React.FC<AdminLoginPageProps> = ({
       onAuthenticated(res.user);
     } catch (err: any) {
       setError(err.message || 'Sign in failed.');
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
-  const handleBootstrap = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setError('');
-    setSubmitting(true);
-    try {
-      const res = await adminFetch<{ user: AdminUser; csrfToken: string }>('/api/admin/auth/bootstrap', {
-        method: 'POST',
-        body: JSON.stringify({ name, email, password }),
-      });
-      setCsrfToken(res.csrfToken);
-      onAuthenticated(res.user);
-    } catch (err: any) {
-      setError(err.message || 'Failed to create initial Super Admin.');
     } finally {
       setSubmitting(false);
     }
@@ -156,22 +137,18 @@ export const AdminLoginPage: React.FC<AdminLoginPageProps> = ({
             </div>
             <div>
               <h1 className="text-xl font-bold text-white font-poppins">
-                {mode === 'bootstrap'
-                  ? 'Initialize Super Admin Account'
-                  : mode === 'forgot'
-                    ? 'Reset Admin Password'
-                    : mode === 'reset'
-                      ? 'Set New Admin Password'
-                      : 'Website CMS & Admin Login'}
+                {mode === 'forgot'
+                  ? 'Reset Admin Password'
+                  : mode === 'reset'
+                    ? 'Set New Admin Password'
+                    : 'Website CMS & Admin Login'}
               </h1>
               <p className="text-xs text-slate-400 mt-1">
-                {mode === 'bootstrap'
-                  ? 'First-time setup: create the primary Super Admin account to manage website content.'
-                  : mode === 'forgot'
-                    ? 'Enter your admin email to generate a secure single-use reset link.'
-                    : mode === 'reset'
-                      ? 'Provide your reset token and choose a new strong password.'
-                      : 'Sign in with your administrator credentials to manage pages, blogs, SEO, and navigation.'}
+                {mode === 'forgot'
+                  ? 'Enter your admin email to generate a secure single-use reset link.'
+                  : mode === 'reset'
+                    ? 'Provide your reset token and choose a new strong password.'
+                    : 'Sign in with your administrator credentials to manage pages, blogs, SEO, and navigation.'}
               </p>
             </div>
           </div>
@@ -180,6 +157,21 @@ export const AdminLoginPage: React.FC<AdminLoginPageProps> = ({
             <div className="py-10 text-center text-xs text-slate-400">Checking session status...</div>
           ) : (
             <>
+              {canProvision && onOpenSetup && (
+                <div className="p-3.5 rounded-xl bg-amber-500/10 border border-amber-400/30 text-xs text-amber-200 space-y-2">
+                  <p className="font-semibold">
+                    No Super Admin exists yet. Complete one-time protected provisioning using your server environment credentials.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={onOpenSetup}
+                    className="w-full py-2 rounded-lg bg-[#FDB813] hover:bg-amber-400 text-slate-950 font-bold uppercase tracking-wider transition"
+                  >
+                    Open Protected Super Admin Setup
+                  </button>
+                </div>
+              )}
+
               {error && (
                 <div className="p-3 rounded-xl bg-red-500/10 border border-red-500/30 text-xs text-red-400 font-medium">
                   {error}
@@ -190,61 +182,6 @@ export const AdminLoginPage: React.FC<AdminLoginPageProps> = ({
                   <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
                   <span>{notice}</span>
                 </div>
-              )}
-
-              {mode === 'bootstrap' && (
-                <form onSubmit={handleBootstrap} className="space-y-4 text-xs">
-                  <div>
-                    <label className="block font-semibold text-slate-300 mb-1.5">Full Name</label>
-                    <div className="relative">
-                      <User className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
-                      <input
-                        type="text"
-                        required
-                        value={name}
-                        onChange={(e) => setName(e.target.value)}
-                        placeholder="Abhijeet Roy"
-                        className="w-full pl-9 pr-3 py-2.5 rounded-xl bg-slate-900 border border-slate-700 text-white outline-none focus:border-[#FDB813]"
-                      />
-                    </div>
-                  </div>
-                  <div>
-                    <label className="block font-semibold text-slate-300 mb-1.5">Admin Email</label>
-                    <div className="relative">
-                      <Mail className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
-                      <input
-                        type="email"
-                        required
-                        value={email}
-                        onChange={(e) => setEmail(e.target.value)}
-                        placeholder="admin@rejoysolarpower.in"
-                        className="w-full pl-9 pr-3 py-2.5 rounded-xl bg-slate-900 border border-slate-700 text-white outline-none focus:border-[#FDB813]"
-                      />
-                    </div>
-                  </div>
-                  <div>
-                    <label className="block font-semibold text-slate-300 mb-1.5">Password (min 8 chars)</label>
-                    <div className="relative">
-                      <Lock className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
-                      <input
-                        type="password"
-                        required
-                        minLength={8}
-                        value={password}
-                        onChange={(e) => setPassword(e.target.value)}
-                        placeholder="Create a strong password"
-                        className="w-full pl-9 pr-3 py-2.5 rounded-xl bg-slate-900 border border-slate-700 text-white outline-none focus:border-[#FDB813]"
-                      />
-                    </div>
-                  </div>
-                  <button
-                    type="submit"
-                    disabled={submitting}
-                    className="w-full py-3 rounded-xl bg-[#FDB813] hover:bg-amber-400 text-slate-950 font-bold uppercase tracking-wider transition disabled:opacity-60"
-                  >
-                    {submitting ? 'Initializing...' : 'Create Super Admin & Continue'}
-                  </button>
-                </form>
               )}
 
               {mode === 'login' && (

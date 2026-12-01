@@ -48,12 +48,28 @@ export async function adminFetch<T = any>(url: string, options: RequestInit = {}
 export interface AuthStatusResponse {
   authenticated: boolean;
   needsBootstrap: boolean;
+  canProvision?: boolean;
+  hasSuperAdmin?: boolean;
+  envConfigured?: boolean;
   user: AdminUser | null;
+  csrfToken: string | null;
+}
+
+export interface ProvisionStatusResponse {
+  canProvision: boolean;
+  hasSuperAdmin: boolean;
+  envConfigured: boolean;
   csrfToken: string | null;
 }
 
 export async function fetchAuthStatus(): Promise<AuthStatusResponse> {
   const data = await adminFetch<AuthStatusResponse>('/api/admin/auth/status');
+  setCsrfToken(data.csrfToken || null);
+  return data;
+}
+
+export async function fetchProvisionStatus(): Promise<ProvisionStatusResponse> {
+  const data = await adminFetch<ProvisionStatusResponse>('/api/admin/auth/provision-status');
   setCsrfToken(data.csrfToken || null);
   return data;
 }
