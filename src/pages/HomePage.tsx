@@ -6,7 +6,6 @@ import { useCMS } from '../context/CMSContext';
 import { ThreeBackground } from '../components/ThreeBackground';
 import { SolarRecommendationWizard } from '../components/SolarRecommendationWizard';
 import { SolarCalculator } from '../components/SolarCalculator';
-import { LiveSubsidyChecker } from '../components/LiveSubsidyChecker';
 import {
   Sun,
   ShieldCheck,
@@ -368,11 +367,6 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, onOpenQuoteModal
       {/* FINANCIAL CALCULATOR EMBED */}
       <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <SolarCalculator onOpenQuoteModal={onOpenQuoteModal} />
-      </section>
-
-      {/* LIVE GOVERNMENT SUBSIDY CHECKER */}
-      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <LiveSubsidyChecker onOpenQuoteModal={onOpenQuoteModal} />
       </section>
 
       {/* FEATURED PROJECTS SHOWCASE */}
