@@ -4,11 +4,19 @@ const path = require("node:path");
 const bundlePath = path.resolve(__dirname, "dist", "server.cjs");
 const frontendEntryPath = path.resolve(__dirname, "dist", "index.html");
 
+function isNonEmptyFile(filePath) {
+  try {
+    return fs.existsSync(filePath) && fs.statSync(filePath).size > 0;
+  } catch {
+    return false;
+  }
+}
+
 const missing = [];
-if (!fs.existsSync(bundlePath)) {
+if (!isNonEmptyFile(bundlePath)) {
   missing.push("dist/server.cjs");
 }
-if (!fs.existsSync(frontendEntryPath)) {
+if (!isNonEmptyFile(frontendEntryPath)) {
   missing.push("dist/index.html");
 }
 
