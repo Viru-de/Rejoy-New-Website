@@ -3,7 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import express, { type Express, type Response } from "express";
 import multer from "multer";
-import { UPLOADS_DIR, execute, query, queryOne, toIsoString, toMysqlDateTime, withTransaction } from "../db.js";
+import { UPLOADS_DIR, execute, getDbPool, getDbStatus, getMysqlConfig, query, queryOne, toIsoString, toMysqlDateTime, withTransaction } from "../db.js";
 import {
   type AuthenticatedRequest,
   asyncHandler,
@@ -2027,6 +2027,99 @@ export function registerAdminRoutes(app: Express): void {
     asyncHandler(async (_req: AuthenticatedRequest, res: Response) => {
       const logs = await query("SELECT * FROM activity_logs ORDER BY id DESC LIMIT 100");
       res.json({ logs });
+    })
+  );
+
+  // ==========================================
+  // 10b. PROTECTED DATABASE READ/WRITE DIAGNOSTIC (Rolled-Back Transaction)
+  // ==========================================
+  router.post(
+    "/diagnostics/db",
+    asyncHandler(async (_req: AuthenticatedRequest, res: Response) => {
+      const dbCfg = getMysqlConfig();
+      const dbStatus = getDbStatus();
+      const probeKey = `__diag_rw_probe_${crypto.randomBytes(8).toString("hex")}`;
+
+      const tableChecks = [
+        "schema_migrations",
+        "roles",
+        "admin_users",
+        "admin_sessions",
+        "navigation_menus",
+        "menu_items",
+        "website_settings",
+        "website_pages",
+        "page_sections",
+        "blog_categories",
+        "blog_articles",
+        "news_articles",
+        "media_library",
+        "seo_metadata",
+        "slug_redirects",
+        "content_revisions",
+        "activity_logs",
+      ];
+
+      const tableCounts: Record<string, number> = {};
+      for (const tbl of tableChecks) {
+        const row = await queryOne<{ c: number }>(`SELECT COUNT(*) AS c FROM \`${tbl}\``);
+        tableCounts[tbl] = Number(row?.c || 0);
+      }
+
+      const migrations = await query<{ id: string; applied_at: string }>(
+        "SELECT id, applied_at FROM schema_migrations ORDER BY id ASC"
+      );
+
+      let writeInsideTx = false;
+      let readInsideTx = false;
+      let rolledBackCleanly = false;
+
+      const conn = await getDbPool().getConnection();
+      try {
+        await conn.query("SET autocommit = 0");
+        await conn.beginTransaction();
+        await conn.execute(
+          "INSERT INTO website_settings (`key`, value_json, updated_at) VALUES (?, ?, NOW())",
+          [probeKey, JSON.stringify({ probe: true })]
+        );
+        writeInsideTx = true;
+        const [rows]: any = await conn.query(
+          "SELECT `key` FROM website_settings WHERE `key` = ? LIMIT 1",
+          [probeKey]
+        );
+        readInsideTx = Array.isArray(rows) && rows.length === 1;
+      } finally {
+        try {
+          await conn.rollback();
+        } catch {
+          // ignore rollback error
+        }
+        try {
+          await conn.query("SET autocommit = 1");
+        } catch {
+          // ignore autocommit reset error
+        }
+        conn.release();
+      }
+
+      const afterRollback = await queryOne<{ c: number }>(
+        "SELECT COUNT(*) AS c FROM website_settings WHERE `key` = ?",
+        [probeKey]
+      );
+      rolledBackCleanly = Number(afterRollback?.c || 0) === 0;
+
+      res.json({
+        ok: writeInsideTx && readInsideTx && rolledBackCleanly,
+        database: dbStatus.connected ? "connected" : "disconnected",
+        databaseNameConfigured: Boolean(dbCfg.database),
+        readOk: true,
+        writeInsideTransactionOk: writeInsideTx,
+        readInsideTransactionOk: readInsideTx,
+        rolledBackCleanly,
+        migrationsApplied: migrations.map((m) => m.id),
+        tableCounts,
+        timestamp: new Date().toISOString(),
+      });
     })
   );
 

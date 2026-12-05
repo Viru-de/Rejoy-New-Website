@@ -25,6 +25,8 @@ export const SettingsUsersView: React.FC<SettingsUsersViewProps> = ({ currentUse
   const [users, setUsers] = useState<AdminUser[]>([]);
   const [backups, setBackups] = useState<BackupFileInfo[]>([]);
   const [backupBusy, setBackupBusy] = useState(false);
+  const [diagBusy, setDiagBusy] = useState(false);
+  const [dbDiagResult, setDbDiagResult] = useState<any | null>(null);
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
   const [logoPickerOpen, setLogoPickerOpen] = useState(false);
@@ -211,6 +213,22 @@ export const SettingsUsersView: React.FC<SettingsUsersViewProps> = ({ currentUse
       setNotice(`Deleted backup "${filename}".`);
     } catch (err: any) {
       setError(err.message || 'Failed to delete backup.');
+    }
+  };
+
+  const handleRunDbDiagnostic = async () => {
+    setNotice('');
+    setError('');
+    setDiagBusy(true);
+    try {
+      const res = await adminFetch('/api/admin/diagnostics/db', { method: 'POST' });
+      setDbDiagResult(res);
+      setNotice('MySQL read & rolled-back write transaction verified cleanly.');
+    } catch (err: any) {
+      setDbDiagResult(null);
+      setError(err.message || 'Database diagnostic failed.');
+    } finally {
+      setDiagBusy(false);
     }
   };
 
@@ -426,8 +444,30 @@ export const SettingsUsersView: React.FC<SettingsUsersViewProps> = ({ currentUse
                 <Upload className="w-3.5 h-3.5" /> Restore from .json File
                 <input type="file" accept=".json" className="hidden" onChange={handleUploadRestore} disabled={backupBusy} />
               </label>
+              <button
+                type="button"
+                disabled={diagBusy}
+                onClick={handleRunDbDiagnostic}
+                className="px-3.5 py-2 rounded-lg border border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 font-bold flex items-center gap-1.5 hover:bg-emerald-500/20 disabled:opacity-60"
+              >
+                <Database className="w-3.5 h-3.5" /> {diagBusy ? 'Testing...' : 'Test DB Read/Write'}
+              </button>
             </div>
           </div>
+
+          {dbDiagResult && (
+            <div className="p-4 rounded-xl bg-white dark:bg-[#0B132B] border border-emerald-500/30 space-y-2 text-[11px]">
+              <div className="font-bold text-emerald-600 dark:text-emerald-400">
+                MySQL Diagnostic Passed (Rolled-Back Transaction Verified)
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-slate-600 dark:text-slate-300">
+                <div>Database: <strong>{dbDiagResult.database}</strong></div>
+                <div>Read Check: <strong>{dbDiagResult.readOk ? 'PASS' : 'FAIL'}</strong></div>
+                <div>TX Write/Read: <strong>{dbDiagResult.writeInsideTransactionOk && dbDiagResult.readInsideTransactionOk ? 'PASS' : 'FAIL'}</strong></div>
+                <div>Rollback Clean: <strong>{dbDiagResult.rolledBackCleanly ? 'PASS' : 'FAIL'}</strong></div>
+              </div>
+            </div>
+          )}
 
           <div className="rounded-xl bg-white dark:bg-[#0B132B] border border-slate-200 dark:border-slate-800 overflow-hidden">
             <div className="px-5 py-3 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">

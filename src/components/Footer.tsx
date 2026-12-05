@@ -31,12 +31,15 @@ export const Footer: React.FC<FooterProps> = ({
   const { cms } = useCMS();
   const [emailInput, setEmailInput] = useState('');
   const [subscribed, setSubscribed] = useState(false);
+  const [subscribeError, setSubscribeError] = useState('');
 
   const handleSubscribe = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!emailInput.trim()) return;
+    setSubscribeError('');
+    setSubscribed(false);
     try {
-      await fetch('/api/leads', {
+      const res = await fetch('/api/leads', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -50,12 +53,20 @@ export const Footer: React.FC<FooterProps> = ({
           source: 'footer_newsletter',
         }),
       });
-    } catch {
-      // ignore network blip on newsletter
+      const contentType = res.headers.get('content-type') || '';
+      if (!contentType.toLowerCase().includes('application/json')) {
+        throw new Error(`API server error (${res.status}, ${contentType || 'non-JSON response'}).`);
+      }
+      const data = await res.json();
+      if (!res.ok || data?.ok === false) {
+        throw new Error(data?.error || `Subscription failed (${res.status}).`);
+      }
+      setSubscribed(true);
+      setEmailInput('');
+      setTimeout(() => setSubscribed(false), 5000);
+    } catch (err: any) {
+      setSubscribeError(err?.message || 'Unable to subscribe right now.');
     }
-    setSubscribed(true);
-    setEmailInput('');
-    setTimeout(() => setSubscribed(false), 5000);
   };
 
   const handleNav = (page: PageType) => {
@@ -276,6 +287,11 @@ export const Footer: React.FC<FooterProps> = ({
                 {subscribed && (
                   <p className="text-[11px] text-emerald-400 flex items-center gap-1">
                     <CheckCircle className="w-3 h-3" /> Thank you for subscribing!
+                  </p>
+                )}
+                {subscribeError && (
+                  <p className="text-[11px] text-red-400">
+                    {subscribeError}
                   </p>
                 )}
               </form>

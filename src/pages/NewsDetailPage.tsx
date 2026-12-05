@@ -23,7 +23,11 @@ export const NewsDetailPage: React.FC<NewsDetailPageProps> = ({
     let active = true;
     setLoading(true);
     fetch(`/api/cms/news/${encodeURIComponent(slug)}${isPreview ? '?preview=true' : ''}`)
-      .then((res) => (res.ok ? res.json() : null))
+      .then(async (res) => {
+        const ct = res.headers.get('content-type') || '';
+        if (!res.ok || !ct.toLowerCase().includes('application/json')) return null;
+        return res.json();
+      })
       .then((data) => {
         if (active) setItem(data?.article || null);
       })

@@ -4,7 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { GoogleGenAI } from "@google/genai";
 
-import { execute, getDbStatus, initDatabase, isDbReady, UPLOADS_DIR } from "./server/db.js";
+import { execute, getDbStatus, getMysqlConfig, initDatabase, isDbReady, UPLOADS_DIR } from "./server/db.js";
 import { logProvisionEnvDiagnostics, registerAuthRoutes, syncEnvAdmin } from "./server/auth.js";
 import { registerPublicRoutes } from "./server/routes/publicRoutes.js";
 import { registerAdminRoutes } from "./server/routes/adminRoutes.js";
@@ -120,17 +120,21 @@ const getGeminiClient = () => {
 // API Health Check
 app.get("/api/health", (_req, res) => {
   const distPath = resolveDistDir();
+  const dbStatus = getDbStatus();
+  const dbCfg = getMysqlConfig();
   res.json({
     status: "ok",
     server: "express",
-    buildId: SERVER_BUILD_ID,
-    mode: isProduction ? "production" : "development",
     runtime: runningCompiledBundle ? "dist/server.cjs" : "server.ts",
+    mode: isProduction ? "production" : "development",
+    buildId: SERVER_BUILD_ID,
+    database: dbStatus.connected ? "connected" : "disconnected",
+    databaseNameConfigured: Boolean(dbCfg.database),
     routesRegistered: true,
     apiPrefix: "/api",
     distIndexExists: fs.existsSync(path.join(distPath, "index.html")),
     hasGeminiKey: !!process.env.GEMINI_API_KEY && process.env.GEMINI_API_KEY !== "MY_GEMINI_API_KEY",
-    db: getDbStatus(),
+    db: dbStatus,
     timestamp: new Date().toISOString(),
   });
 });

@@ -41,6 +41,7 @@ export const SolarRecommendationWizard: React.FC<SolarRecommendationWizardProps>
 
   const [loading, setLoading] = useState(false);
   const [result, setResult] = useState<SolarRecommendationResult | null>(null);
+  const [apiNotice, setApiNotice] = useState('');
 
   const propertyOptions: { type: ConsumerType; label: string; icon: any; desc: string }[] = [
     { type: 'Residential', label: 'Residential Home / Villa', icon: Home, desc: 'Single-family rooftop solar with net metering' },
@@ -53,6 +54,7 @@ export const SolarRecommendationWizard: React.FC<SolarRecommendationWizardProps>
 
   const handleGenerateRecommendation = async () => {
     setLoading(true);
+    setApiNotice('');
     try {
       const res = await fetch('/api/solar-recommendation', {
         method: 'POST',
@@ -68,11 +70,20 @@ export const SolarRecommendationWizard: React.FC<SolarRecommendationWizardProps>
         }),
       });
 
+      const contentType = res.headers.get('content-type') || '';
+      if (!contentType.toLowerCase().includes('application/json')) {
+        throw new Error(`API server error (${res.status}, ${contentType || 'non-JSON response'})`);
+      }
       const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data?.error || `Recommendation API failed (${res.status})`);
+      }
       setResult(data);
       setStep(3);
-    } catch (err) {
-      console.error("API call error, computing calculation client-side:", err);
+    } catch (err: any) {
+      setApiNotice(
+        `Backend recommendation API unavailable (${err?.message || 'network error'}). Showing local engineering estimate.`
+      );
       const bill = Number(monthlyBill) || 8000;
       const roof = Number(roofArea) || 800;
       const estUnits = Number(unitsConsumed) || Math.round(bill / 7.5);
@@ -345,6 +356,11 @@ export const SolarRecommendationWizard: React.FC<SolarRecommendationWizardProps>
       {/* STEP 3: AI Recommendation Results */}
       {step === 3 && result && (
         <div className="py-6 space-y-6 animate-in zoom-in-95 duration-300">
+          {apiNotice && (
+            <div className="px-4 py-2.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-700 dark:text-amber-300 text-xs font-medium">
+              {apiNotice}
+            </div>
+          )}
           <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-gradient-to-r from-[#0B4F6C] to-[#0B132B] text-white p-6 rounded-2xl shadow-xl">
             <div>
               <span className="text-xs text-[#FDB813] font-bold uppercase tracking-wider flex items-center gap-1">

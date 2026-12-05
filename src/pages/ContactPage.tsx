@@ -52,9 +52,13 @@ export const ContactPage: React.FC<ContactPageProps> = ({ onOpenQuoteModal }) =>
           source: 'contact_page',
         }),
       });
-      if (!res.ok) {
-        const data = await res.json().catch(() => ({}));
-        throw new Error(data.error || 'Failed to send consultation request.');
+      const contentType = res.headers.get('content-type') || '';
+      if (!contentType.toLowerCase().includes('application/json')) {
+        throw new Error(`API server error: ${res.status}, ${contentType || 'non-JSON response'}.`);
+      }
+      const data = await res.json();
+      if (!res.ok || data?.ok === false) {
+        throw new Error(data?.error || `Failed to send consultation request (${res.status}).`);
       }
       setSubmitted(true);
       setFormData({ name: '', email: '', phone: '', message: '', service: 'Residential Solar' });

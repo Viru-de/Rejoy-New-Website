@@ -45,9 +45,13 @@ export const LeadModal: React.FC<LeadModalProps> = ({ isOpen, onClose }) => {
           source: 'quote_modal',
         }),
       });
-      if (!res.ok) {
-        const data = await res.json().catch(() => ({}));
-        throw new Error(data.error || 'Failed to submit inquiry.');
+      const contentType = res.headers.get('content-type') || '';
+      if (!contentType.toLowerCase().includes('application/json')) {
+        throw new Error(`API server error: ${res.status}, ${contentType || 'non-JSON response'}.`);
+      }
+      const data = await res.json();
+      if (!res.ok || data?.ok === false) {
+        throw new Error(data?.error || `Failed to submit inquiry (${res.status}).`);
       }
       setSubmitted(true);
       setTimeout(() => {

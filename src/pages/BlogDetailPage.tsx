@@ -26,7 +26,11 @@ export const BlogDetailPage: React.FC<BlogDetailPageProps> = ({
     setLoading(true);
     const url = `/api/cms/blogs/${encodeURIComponent(slug)}${isPreview ? '?preview=true' : ''}`;
     fetch(url)
-      .then((res) => (res.ok ? res.json() : null))
+      .then(async (res) => {
+        const ct = res.headers.get('content-type') || '';
+        if (!res.ok || !ct.toLowerCase().includes('application/json')) return null;
+        return res.json();
+      })
       .then((data) => {
         if (!active) return;
         if (data?.article) {
