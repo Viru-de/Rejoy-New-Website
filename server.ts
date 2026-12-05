@@ -12,9 +12,20 @@ import { injectSeoIntoHtml, resolveRedirectForPath } from "./server/cmsService.j
 import { scheduleAutomaticBackups } from "./server/backupService.js";
 
 const app = express();
-const rawPort = process.env.PORT;
+const rawPort = (process.env.PORT || "").trim();
 const LISTEN_TARGET: number | string =
   rawPort && Number.isNaN(Number(rawPort)) ? rawPort : Number(rawPort) || 3000;
+
+let dbInitState: "pending" | "ready" | "degraded" = "pending";
+let dbInitPromise: Promise<boolean> | null = null;
+
+async function waitForDbInitWindow(maxWaitMs = 1500): Promise<void> {
+  if (dbInitState !== "pending" || !dbInitPromise) return;
+  await Promise.race([
+    dbInitPromise.then(() => undefined).catch(() => undefined),
+    new Promise<void>((resolve) => setTimeout(resolve, maxWaitMs)),
+  ]);
+}
 
 const runningCompiledBundle =
   (typeof __filename !== "undefined" && __filename.endsWith(".cjs")) ||
@@ -129,6 +140,7 @@ app.get("/api/health", (_req, res) => {
     mode: isProduction ? "production" : "development",
     buildId: SERVER_BUILD_ID,
     database: dbStatus.connected ? "connected" : "disconnected",
+    dbInitState,
     databaseNameConfigured: Boolean(dbCfg.database),
     routesRegistered: true,
     apiPrefix: "/api",
@@ -310,7 +322,10 @@ Keep the advice concise, corporate, encouraging, and technically sound.`;
 });
 
 // Guard CMS & Lead endpoints cleanly if MySQL is unavailable (except /api/cms/bootstrap and /api/admin/auth/initialize which handle DB state directly)
-app.use(["/api/cms", "/api/admin", "/api/leads", "/sitemap.xml"], (req, res, next) => {
+app.use(["/api/cms", "/api/admin", "/api/leads", "/sitemap.xml"], async (req, res, next) => {
+  if (!isDbReady() && dbInitState === "pending") {
+    await waitForDbInitWindow(1500);
+  }
   if (req.baseUrl === "/api/cms" && req.path === "/bootstrap" && req.method === "GET") {
     return next();
   }
@@ -388,12 +403,44 @@ function collectRegisteredApiRoutes(expressApp: express.Express): string[] {
   return routes;
 }
 
-// Vite & Static file handler setup + startup initialization
+async function initializeDatabaseAndServices(): Promise<boolean> {
+  try {
+    const dbReady = await initDatabase();
+    const dbDiag = getDbStatus();
+    console.info("[Startup] Database connectivity:", {
+      dialect: dbDiag.dialect,
+      configured: dbDiag.configured,
+      connected: dbDiag.connected,
+      status: dbDiag.connected ? "connected" : "fallback",
+      reasonCode: dbDiag.errorCode || "none",
+    });
+
+    if (dbReady) {
+      dbInitState = "ready";
+      const provision = await syncEnvAdmin();
+      if (provision.status === "error") {
+        console.error("[Startup] Super Admin provisioning reported an error:", provision.reason);
+      }
+      await scheduleAutomaticBackups();
+    } else {
+      dbInitState = "degraded";
+      console.warn("[Startup] Skipping Super Admin provisioning because MySQL is not connected.");
+    }
+    return dbReady;
+  } catch (err: any) {
+    dbInitState = "degraded";
+    console.error("[Startup] Background DB initialization error (HTTP server stays active):", err?.code || err?.message || "UNKNOWN");
+    return false;
+  }
+}
+
+// Vite & Static file handler setup + immediate HTTP listener startup
 async function startServer() {
   const distPath = resolveDistDir();
   const indexHtmlPath = path.join(distPath, "index.html");
   console.info("[Startup] Server configuration:", {
     buildId: SERVER_BUILD_ID,
+    nodeVersion: process.version,
     nodeEnv: process.env.NODE_ENV || "unset",
     productionMode: isProduction,
     runningCompiledBundle,
@@ -405,15 +452,6 @@ async function startServer() {
   });
 
   logProvisionEnvDiagnostics("startup");
-  const dbReady = await initDatabase();
-  const dbDiag = getDbStatus();
-  console.info("[Startup] Database connectivity:", {
-    dialect: dbDiag.dialect,
-    configured: dbDiag.configured,
-    connected: dbDiag.connected,
-    status: dbDiag.connected ? "connected" : "fallback",
-    reasonCode: dbDiag.errorCode || "none",
-  });
 
   const apiRoutes = collectRegisteredApiRoutes(app);
   console.info("[Startup] API route registration:", {
@@ -424,16 +462,6 @@ async function startServer() {
     hasProvisionRoute: apiRoutes.some((r) => r.includes("/api/admin/auth/provision") && r.startsWith("POST")),
     hasHealthRoute: apiRoutes.some((r) => r.includes("/api/health")),
   });
-
-  if (dbReady) {
-    const provision = await syncEnvAdmin();
-    if (provision.status === "error") {
-      console.error("[Startup] Super Admin provisioning reported an error:", provision.reason);
-    }
-    await scheduleAutomaticBackups();
-  } else {
-    console.warn("[Startup] Skipping Super Admin provisioning because MySQL is not connected.");
-  }
 
   if (!isProduction) {
     const { createServer: createViteServer } = await import("vite");
@@ -453,11 +481,21 @@ async function startServer() {
       }
       try {
         if (cachedTemplate) {
-          const html = await injectSeoIntoHtml(cachedTemplate, req.path);
+          let html = cachedTemplate;
+          try {
+            html = await injectSeoIntoHtml(cachedTemplate, req.path);
+          } catch {
+            html = cachedTemplate;
+          }
           res.setHeader("Content-Type", "text/html; charset=utf-8");
           res.send(html);
-        } else {
+        } else if (fs.existsSync(indexHtmlPath)) {
           res.sendFile(indexHtmlPath);
+        } else {
+          res
+            .status(503)
+            .type("text/html")
+            .send("<h1>Build Required</h1><p>Frontend assets are missing. Run <code>npm run build</code>.</p>");
         }
       } catch (err) {
         next(err);
@@ -497,16 +535,19 @@ async function startServer() {
     }
   });
 
-  const onListening = () => {
+  // Start HTTP listener immediately so LiteSpeed/Passenger/reverse-proxies never 503 waiting on MySQL/backups
+  const httpServer = app.listen(LISTEN_TARGET as any, () => {
     const label = typeof LISTEN_TARGET === "string" ? LISTEN_TARGET : `http://0.0.0.0:${LISTEN_TARGET}`;
     console.log(`Rejoy Solar Power Server running on ${label} (${isProduction ? "production" : "development"})`);
-  };
+  });
 
-  if (typeof LISTEN_TARGET === "string") {
-    app.listen(LISTEN_TARGET, onListening);
-  } else {
-    app.listen(LISTEN_TARGET, "0.0.0.0", onListening);
-  }
+  httpServer.on("error", (err: any) => {
+    console.error("[Startup] HTTP server listen error:", err?.code || err?.message || err);
+    process.exit(1);
+  });
+
+  // Initialize MySQL schema/seeds/env-admin/backups in background without blocking or crashing HTTP
+  dbInitPromise = initializeDatabaseAndServices();
 }
 
 startServer().catch((err) => {

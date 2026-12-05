@@ -78,6 +78,17 @@ export function getDbPool(): Pool {
       : undefined,
   });
 
+  const onPoolError = (err: any) => {
+    const code = typeof err?.code === "string" ? err.code : "DB_POOL_ERROR";
+    if (dbConnected) {
+      console.warn(`[MySQL] Pool connection event (${code}); keeping HTTP server alive.`);
+    }
+    dbConnected = false;
+    dbErrorCode = code;
+  };
+  (pool as any).on?.("error", onPoolError);
+  (pool as any).pool?.on?.("error", onPoolError);
+
   return pool;
 }
 
