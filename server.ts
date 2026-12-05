@@ -31,8 +31,8 @@ const runningCompiledBundle =
   (typeof __filename !== "undefined" && __filename.endsWith(".cjs")) ||
   path.basename(process.argv[1] || "").endsWith(".cjs");
 const isProduction =
-  process.env.NODE_ENV === "production" ||
-  (runningCompiledBundle && process.env.NODE_ENV !== "development");
+  process.env.FORCE_VITE_DEV !== "true" &&
+  (runningCompiledBundle || process.env.NODE_ENV === "production");
 
 function resolveBuildId(): string {
   if (process.env.REJOY_BUILD_ID) return process.env.REJOY_BUILD_ID;
