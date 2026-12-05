@@ -1,5 +1,7 @@
 # Hostinger & Apache SPA URL Rewrite Configuration
-# Redirects all subpath requests (e.g. /calculator, /subsidy, /locations) to index.html
+# Note: Express (dist/server.cjs) serves SPA routes directly and ignores .htaccess.
+# If Apache/LiteSpeed evaluates this file, /api/* is excluded so it does NOT silently rewrite to index.html;
+# receiving 404 text/html on /api/* proves the domain is pointing to static files instead of the Node.js Express app.
 
 <IfModule mod_rewrite.c>
   RewriteEngine On

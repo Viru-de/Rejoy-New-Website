@@ -1,7 +1,7 @@
-import React, { useCallback, useEffect, useState } from 'react';
-import { ArrowLeft, CheckCircle2, KeyRound, Lock, Mail, RefreshCw, ShieldAlert, ShieldCheck, User } from 'lucide-react';
+import React, { useState } from 'react';
+import { ArrowLeft, CheckCircle2, KeyRound, Lock, Mail, ShieldAlert, ShieldCheck, User } from 'lucide-react';
 import { RejoyLogo } from '../components/RejoyLogo';
-import { adminFetch, fetchProvisionStatus, setCsrfToken } from './api';
+import { adminFetch, setCsrfToken } from './api';
 import type { AdminUser } from '../types/cms';
 
 interface AdminSetupPageProps {
@@ -15,47 +15,22 @@ export const AdminSetupPage: React.FC<AdminSetupPageProps> = ({
   onNavigateLogin,
   onNavigateHome,
 }) => {
-  const [loading, setLoading] = useState(true);
-  const [canProvision, setCanProvision] = useState(false);
-  const [hasSuperAdmin, setHasSuperAdmin] = useState(false);
-  const [envConfigured, setEnvConfigured] = useState(false);
-  const [statusLoadError, setStatusLoadError] = useState('');
-
-  const [name, setName] = useState('Super Admin');
+  const [name, setName] = useState('');
   const [email, setEmail] = useState('');
-  const [setupPassword, setSetupPassword] = useState('');
-  const [newPassword, setNewPassword] = useState('');
+  const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
+  const [setupToken, setSetupToken] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [locked, setLocked] = useState(false);
   const [error, setError] = useState('');
 
-  const loadProvisionStatus = useCallback(() => {
-    setLoading(true);
-    setStatusLoadError('');
-    setError('');
-    fetchProvisionStatus()
-      .then((status) => {
-        setCanProvision(Boolean(status.canProvision));
-        setHasSuperAdmin(Boolean(status.hasSuperAdmin));
-        setEnvConfigured(Boolean(status.envConfigured));
-      })
-      .catch((err: any) => {
-        setStatusLoadError(err?.message || 'Unable to check provisioning status.');
-      })
-      .finally(() => setLoading(false));
-  }, []);
-
-  useEffect(() => {
-    loadProvisionStatus();
-  }, [loadProvisionStatus]);
-
   const passwordChecks = {
-    length: newPassword.length >= 12,
-    upper: /[A-Z]/.test(newPassword),
-    lower: /[a-z]/.test(newPassword),
-    digit: /[0-9]/.test(newPassword),
-    special: /[^A-Za-z0-9]/.test(newPassword),
-    matches: newPassword.length > 0 && newPassword === confirmPassword,
+    length: password.length >= 12,
+    upper: /[A-Z]/.test(password),
+    lower: /[a-z]/.test(password),
+    digit: /[0-9]/.test(password),
+    special: /[^A-Za-z0-9]/.test(password),
+    matches: password.length > 0 && password === confirmPassword,
   };
 
   const allChecksPass = Object.values(passwordChecks).every(Boolean);
@@ -63,35 +38,43 @@ export const AdminSetupPage: React.FC<AdminSetupPageProps> = ({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
+
+    if (!name.trim() || name.trim().length < 2) {
+      setError('Please enter your full name (at least 2 characters).');
+      return;
+    }
+    if (!email.trim()) {
+      setError('Please enter your administrator email address.');
+      return;
+    }
     if (!allChecksPass) {
       setError('Please satisfy all strong password requirements and confirm your password.');
+      return;
+    }
+    if (!setupToken.trim()) {
+      setError('Please enter the one-time setup token (ADMIN_SETUP_TOKEN).');
       return;
     }
 
     setSubmitting(true);
     try {
-      const res = await adminFetch<{ user: AdminUser; csrfToken: string }>('/api/admin/auth/provision', {
+      const res = await adminFetch<{ user: AdminUser; csrfToken: string }>('/api/admin/auth/initialize', {
         method: 'POST',
         body: JSON.stringify({
-          name,
-          email,
-          setupPassword,
-          newPassword,
+          name: name.trim(),
+          email: email.trim(),
+          password,
           confirmPassword,
+          setupToken: setupToken.trim(),
         }),
       });
       setCsrfToken(res.csrfToken);
       onProvisioned(res.user);
     } catch (err: any) {
-      setError(err?.message || 'Provisioning failed.');
-      if (err?.status === 403 || err?.status === 409) {
-        fetchProvisionStatus()
-          .then((s) => {
-            setCanProvision(Boolean(s.canProvision));
-            setHasSuperAdmin(Boolean(s.hasSuperAdmin));
-          })
-          .catch(() => undefined);
+      if (err?.status === 403) {
+        setLocked(true);
       }
+      setError(err?.message || 'Super Admin initialization failed.');
     } finally {
       setSubmitting(false);
     }
@@ -123,48 +106,15 @@ export const AdminSetupPage: React.FC<AdminSetupPageProps> = ({
             </div>
             <div>
               <h1 className="text-xl font-bold text-white font-poppins">
-                One-Time Super Admin Provisioning
+                First-Time Super Admin Initialization
               </h1>
               <p className="text-xs text-slate-400 mt-1">
-                Verify your server-configured administrator email and setup password to initialize your Super Admin account.
+                Create the initial Super Admin account using your server-configured one-time setup token.
               </p>
             </div>
           </div>
 
-          {loading ? (
-            <div className="py-10 text-center text-xs text-slate-400">
-              Verifying provisioning eligibility...
-            </div>
-          ) : statusLoadError ? (
-            <div className="space-y-4">
-              <div className="p-4 rounded-xl bg-red-500/10 border border-red-500/30 text-xs space-y-2">
-                <div className="flex items-center gap-2 font-bold text-red-400">
-                  <ShieldAlert className="w-4 h-4 shrink-0" />
-                  <span>Unable to Verify Provisioning Status</span>
-                </div>
-                <p className="text-red-300/90 leading-relaxed">{statusLoadError}</p>
-                <p className="text-slate-400 leading-relaxed">
-                  Ensure the Node.js server is rebuilt and running with an active MySQL connection, then retry.
-                </p>
-              </div>
-              <div className="flex flex-col sm:flex-row gap-2.5">
-                <button
-                  type="button"
-                  onClick={loadProvisionStatus}
-                  className="flex-1 py-3 rounded-xl bg-[#FDB813] hover:bg-amber-400 text-slate-950 text-xs font-bold uppercase tracking-wider transition inline-flex items-center justify-center gap-1.5"
-                >
-                  <RefreshCw className="w-3.5 h-3.5" /> Retry Check
-                </button>
-                <button
-                  type="button"
-                  onClick={onNavigateLogin}
-                  className="flex-1 py-3 rounded-xl bg-[#0B4F6C] hover:bg-[#083a50] text-white text-xs font-bold uppercase tracking-wider transition"
-                >
-                  Go to Admin Login
-                </button>
-              </div>
-            </div>
-          ) : !canProvision ? (
+          {locked ? (
             <div className="space-y-4">
               {error && (
                 <div className="p-3 rounded-xl bg-red-500/10 border border-red-500/30 text-xs text-red-400 font-medium">
@@ -174,38 +124,19 @@ export const AdminSetupPage: React.FC<AdminSetupPageProps> = ({
               <div className="p-4 rounded-xl bg-slate-900 border border-slate-800 text-xs space-y-2">
                 <div className="flex items-center gap-2 font-bold text-amber-400">
                   <ShieldAlert className="w-4 h-4 shrink-0" />
-                  <span>
-                    {hasSuperAdmin
-                      ? 'Super Admin Provisioning Permanently Disabled'
-                      : 'Server Environment Configuration Required'}
-                  </span>
+                  <span>Super Admin Initialization Permanently Locked</span>
                 </div>
                 <p className="text-slate-400 leading-relaxed">
-                  {hasSuperAdmin
-                    ? 'A Super Admin account already exists in the database. Browser provisioning is locked permanently to protect your CMS.'
-                    : !envConfigured
-                      ? 'Set valid ADMIN_EMAIL and ADMIN_PASSWORD (min 8 characters; wrap values containing # or $ in quotes if stored in a .env file) in Hostinger hPanel and restart the application.'
-                      : 'Provisioning is currently unavailable.'}
+                  A Super Admin account already exists in the database. First-time initialization is permanently disabled to protect your CMS.
                 </p>
               </div>
-              <div className="flex flex-col sm:flex-row gap-2.5">
-                {!hasSuperAdmin && (
-                  <button
-                    type="button"
-                    onClick={loadProvisionStatus}
-                    className="flex-1 py-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-white text-xs font-bold uppercase tracking-wider transition inline-flex items-center justify-center gap-1.5"
-                  >
-                    <RefreshCw className="w-3.5 h-3.5" /> Re-check Server
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={onNavigateLogin}
-                  className="flex-1 py-3 rounded-xl bg-[#0B4F6C] hover:bg-[#083a50] text-white text-xs font-bold uppercase tracking-wider transition"
-                >
-                  Go to Admin Login
-                </button>
-              </div>
+              <button
+                type="button"
+                onClick={onNavigateLogin}
+                className="w-full py-3 rounded-xl bg-[#0B4F6C] hover:bg-[#083a50] text-white text-xs font-bold uppercase tracking-wider transition"
+              >
+                Go to Admin Login
+              </button>
             </div>
           ) : (
             <form onSubmit={handleSubmit} className="space-y-4 text-xs">
@@ -216,7 +147,7 @@ export const AdminSetupPage: React.FC<AdminSetupPageProps> = ({
               )}
 
               <div>
-                <label className="block font-semibold text-slate-300 mb-1.5">Display Name</label>
+                <label className="block font-semibold text-slate-300 mb-1.5">Full Name</label>
                 <div className="relative">
                   <User className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
                   <input
@@ -233,9 +164,7 @@ export const AdminSetupPage: React.FC<AdminSetupPageProps> = ({
               </div>
 
               <div>
-                <label className="block font-semibold text-slate-300 mb-1.5">
-                  Configured Admin Email (<code className="text-[#FDB813]">ADMIN_EMAIL</code>)
-                </label>
+                <label className="block font-semibold text-slate-300 mb-1.5">Email Address</label>
                 <div className="relative">
                   <Mail className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
                   <input
@@ -243,39 +172,22 @@ export const AdminSetupPage: React.FC<AdminSetupPageProps> = ({
                     required
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
-                    placeholder="Enter configured ADMIN_EMAIL"
+                    placeholder="ceo@rejoysolarpower.in"
                     className="w-full pl-9 pr-3 py-2.5 rounded-xl bg-slate-900 border border-slate-700 text-white outline-none focus:border-[#FDB813]"
                   />
                 </div>
               </div>
 
               <div>
-                <label className="block font-semibold text-slate-300 mb-1.5">
-                  Server Setup Password (<code className="text-[#FDB813]">ADMIN_PASSWORD</code>)
-                </label>
-                <div className="relative">
-                  <KeyRound className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
-                  <input
-                    type="password"
-                    required
-                    value={setupPassword}
-                    onChange={(e) => setSetupPassword(e.target.value)}
-                    placeholder="Verify configured ADMIN_PASSWORD"
-                    className="w-full pl-9 pr-3 py-2.5 rounded-xl bg-slate-900 border border-slate-700 text-white outline-none focus:border-[#FDB813]"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="block font-semibold text-slate-300 mb-1.5">New Strong Password</label>
+                <label className="block font-semibold text-slate-300 mb-1.5">Password</label>
                 <div className="relative">
                   <Lock className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
                   <input
                     type="password"
                     required
                     minLength={12}
-                    value={newPassword}
-                    onChange={(e) => setNewPassword(e.target.value)}
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
                     placeholder="Create a strong 12+ character password"
                     className="w-full pl-9 pr-3 py-2.5 rounded-xl bg-slate-900 border border-slate-700 text-white outline-none focus:border-[#FDB813]"
                   />
@@ -283,7 +195,7 @@ export const AdminSetupPage: React.FC<AdminSetupPageProps> = ({
               </div>
 
               <div>
-                <label className="block font-semibold text-slate-300 mb-1.5">Confirm Strong Password</label>
+                <label className="block font-semibold text-slate-300 mb-1.5">Confirm Password</label>
                 <div className="relative">
                   <Lock className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
                   <input
@@ -292,7 +204,25 @@ export const AdminSetupPage: React.FC<AdminSetupPageProps> = ({
                     minLength={12}
                     value={confirmPassword}
                     onChange={(e) => setConfirmPassword(e.target.value)}
-                    placeholder="Re-enter your new password"
+                    placeholder="Re-enter your password"
+                    className="w-full pl-9 pr-3 py-2.5 rounded-xl bg-slate-900 border border-slate-700 text-white outline-none focus:border-[#FDB813]"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block font-semibold text-slate-300 mb-1.5">
+                  One-Time Setup Token (<code className="text-[#FDB813]">ADMIN_SETUP_TOKEN</code>)
+                </label>
+                <div className="relative">
+                  <KeyRound className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="password"
+                    required
+                    autoComplete="off"
+                    value={setupToken}
+                    onChange={(e) => setSetupToken(e.target.value)}
+                    placeholder="Enter server-configured setup token"
                     className="w-full pl-9 pr-3 py-2.5 rounded-xl bg-slate-900 border border-slate-700 text-white outline-none focus:border-[#FDB813]"
                   />
                 </div>
@@ -322,7 +252,7 @@ export const AdminSetupPage: React.FC<AdminSetupPageProps> = ({
                 disabled={submitting}
                 className="w-full py-3 rounded-xl bg-[#FDB813] hover:bg-amber-400 text-slate-950 font-bold uppercase tracking-wider transition disabled:opacity-60"
               >
-                {submitting ? 'Provisioning Super Admin...' : 'Verify & Provision Super Admin'}
+                {submitting ? 'Initializing Super Admin...' : 'Initialize Super Admin'}
               </button>
 
               <button
@@ -330,7 +260,7 @@ export const AdminSetupPage: React.FC<AdminSetupPageProps> = ({
                 onClick={onNavigateLogin}
                 className="w-full text-center text-[11px] text-slate-400 hover:text-white"
               >
-                Already provisioned? Return to Sign In
+                Already initialized? Return to Sign In
               </button>
             </form>
           )}

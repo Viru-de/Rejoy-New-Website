@@ -517,7 +517,19 @@ export async function initDatabase(options?: { skipAutoMigrate?: boolean }): Pro
     dbLastError = isLocalHostRefused
       ? `MySQL connection refused (${code}). Verify DB_HOST/DB_PORT and Remote MySQL permissions.`
       : `MySQL connection failed (${code}). Verify DB_* environment variables and database availability.`;
-    console.error(`[MySQL] Initialization failed (${code}). Public defaults remain active; CMS admin/writes require MySQL.`);
+
+    const isProdRuntime =
+      process.env.NODE_ENV === "production" ||
+      (typeof __filename !== "undefined" && __filename.endsWith(".cjs")) ||
+      path.basename(process.argv[1] || "").endsWith(".cjs");
+
+    if (!isProdRuntime && isLocalHostRefused) {
+      console.warn(
+        `[MySQL] Local MySQL unavailable (${code}) in development mode. Public defaults remain active; CMS admin/writes require MySQL.`
+      );
+    } else {
+      console.error(`[MySQL] Initialization failed (${code}). Public defaults remain active; CMS admin/writes require MySQL.`);
+    }
     return false;
   }
 }

@@ -12,7 +12,9 @@ import { injectSeoIntoHtml, resolveRedirectForPath } from "./server/cmsService.j
 import { scheduleAutomaticBackups } from "./server/backupService.js";
 
 const app = express();
-const PORT = Number(process.env.PORT) || 3000;
+const rawPort = process.env.PORT;
+const LISTEN_TARGET: number | string =
+  rawPort && Number.isNaN(Number(rawPort)) ? rawPort : Number(rawPort) || 3000;
 
 const runningCompiledBundle =
   (typeof __filename !== "undefined" && __filename.endsWith(".cjs")) ||
@@ -71,10 +73,10 @@ app.use("/api", (req, res, next) => {
 
     if (
       cleanPath.startsWith("/api/admin/auth") ||
-      cleanPath === "/api/cms/bootstrap" ||
+      cleanPath.startsWith("/api/cms/") ||
       cleanPath === "/api/health" ||
       !isJson ||
-      res.statusCode >= 500
+      res.statusCode >= 400
     ) {
       console.info(
         `[API Diag] ${req.method} ${cleanPath} | matched=${matchedRoute} | status=${res.statusCode} | contentType=${contentType} | dbReady=${isDbReady()} | build=${SERVER_BUILD_ID}`
@@ -117,11 +119,16 @@ const getGeminiClient = () => {
 
 // API Health Check
 app.get("/api/health", (_req, res) => {
+  const distPath = resolveDistDir();
   res.json({
     status: "ok",
+    server: "express",
     buildId: SERVER_BUILD_ID,
     mode: isProduction ? "production" : "development",
+    runtime: runningCompiledBundle ? "dist/server.cjs" : "server.ts",
     routesRegistered: true,
+    apiPrefix: "/api",
+    distIndexExists: fs.existsSync(path.join(distPath, "index.html")),
     hasGeminiKey: !!process.env.GEMINI_API_KEY && process.env.GEMINI_API_KEY !== "MY_GEMINI_API_KEY",
     db: getDbStatus(),
     timestamp: new Date().toISOString(),
@@ -298,9 +305,12 @@ Keep the advice concise, corporate, encouraging, and technically sound.`;
   }
 });
 
-// Guard CMS & Lead endpoints cleanly if MySQL is unavailable (except /api/cms/bootstrap which returns built-in fallback)
+// Guard CMS & Lead endpoints cleanly if MySQL is unavailable (except /api/cms/bootstrap and /api/admin/auth/initialize which handle DB state directly)
 app.use(["/api/cms", "/api/admin", "/api/leads", "/sitemap.xml"], (req, res, next) => {
   if (req.baseUrl === "/api/cms" && req.path === "/bootstrap" && req.method === "GET") {
+    return next();
+  }
+  if (req.baseUrl === "/api/admin" && req.path === "/auth/initialize" && req.method === "POST") {
     return next();
   }
   if (!isDbReady()) {
@@ -383,9 +393,11 @@ async function startServer() {
     nodeEnv: process.env.NODE_ENV || "unset",
     productionMode: isProduction,
     runningCompiledBundle,
-    port: PORT,
+    listenTargetType: typeof LISTEN_TARGET === "string" ? "socket" : "port",
+    listenPort: typeof LISTEN_TARGET === "number" ? LISTEN_TARGET : "socket",
     distExists: fs.existsSync(distPath),
     indexHtmlExists: fs.existsSync(indexHtmlPath),
+    distHtaccessExists: fs.existsSync(path.join(distPath, ".htaccess")),
   });
 
   logProvisionEnvDiagnostics("startup");
@@ -395,14 +407,15 @@ async function startServer() {
     dialect: dbDiag.dialect,
     configured: dbDiag.configured,
     connected: dbDiag.connected,
-    errorCode: dbDiag.errorCode,
-    hasError: Boolean(dbDiag.error),
+    status: dbDiag.connected ? "connected" : "fallback",
+    reasonCode: dbDiag.errorCode || "none",
   });
 
   const apiRoutes = collectRegisteredApiRoutes(app);
   console.info("[Startup] API route registration:", {
     totalApiRoutes: apiRoutes.length,
     hasCmsBootstrapRoute: apiRoutes.some((r) => r.includes("/api/cms/bootstrap")),
+    hasInitializeRoute: apiRoutes.some((r) => r.includes("/api/admin/auth/initialize") && r.startsWith("POST")),
     hasProvisionStatusRoute: apiRoutes.some((r) => r.includes("/api/admin/auth/provision-status")),
     hasProvisionRoute: apiRoutes.some((r) => r.includes("/api/admin/auth/provision") && r.startsWith("POST")),
     hasHealthRoute: apiRoutes.some((r) => r.includes("/api/health")),
@@ -480,9 +493,16 @@ async function startServer() {
     }
   });
 
-  app.listen(PORT, "0.0.0.0", () => {
-    console.log(`Rejoy Solar Power Server running on http://0.0.0.0:${PORT} (${isProduction ? "production" : "development"})`);
-  });
+  const onListening = () => {
+    const label = typeof LISTEN_TARGET === "string" ? LISTEN_TARGET : `http://0.0.0.0:${LISTEN_TARGET}`;
+    console.log(`Rejoy Solar Power Server running on ${label} (${isProduction ? "production" : "development"})`);
+  };
+
+  if (typeof LISTEN_TARGET === "string") {
+    app.listen(LISTEN_TARGET, onListening);
+  } else {
+    app.listen(LISTEN_TARGET, "0.0.0.0", onListening);
+  }
 }
 
 startServer().catch((err) => {

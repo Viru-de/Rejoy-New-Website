@@ -4,7 +4,18 @@ import tls from "node:tls";
 import type { Express, NextFunction, Request, RequestHandler, Response } from "express";
 import type { PoolConnection } from "mysql2/promise";
 import { getEnvBool, getEnvString } from "./env.js";
-import { execute, getMysqlConfig, isDbReady, queryOne, toIsoString, toMysqlDateTime, withTransaction } from "./db.js";
+import {
+  execute,
+  getDbStatus,
+  getMysqlConfig,
+  initDatabase,
+  isDbReady,
+  queryOne,
+  runMysqlSchemaMigrations,
+  toIsoString,
+  toMysqlDateTime,
+  withTransaction,
+} from "./db.js";
 import { ensureLegacySchemaColumns } from "./sqlMigrations.js";
 import type { AdminRoleName, AdminUser } from "../src/types/cms.js";
 
@@ -420,7 +431,10 @@ export function getProvisionEnvConfig(): {
 export function logProvisionEnvDiagnostics(context: string): void {
   const cfg = getProvisionEnvConfig();
   const dbCfg = getMysqlConfig();
+  const setupToken = getEnvString("ADMIN_SETUP_TOKEN");
   console.info(`[CMS Auth] Env diagnostics (${context}):`, {
+    hasAdminSetupToken: Boolean(setupToken),
+    validAdminSetupToken: Boolean(setupToken && setupToken !== "CHANGE_ME" && setupToken.length >= 8),
     hasAdminEmail: Boolean(cfg.envEmail),
     validAdminEmail: cfg.validEmail,
     hasAdminPassword: Boolean(cfg.envPassword),
@@ -729,12 +743,14 @@ export function registerAuthRoutes(app: Express): void {
           hasExistingSuperAdmin(),
           Promise.resolve(getProvisionEnvConfig()),
         ]);
+        const setupToken = getEnvString("ADMIN_SETUP_TOKEN");
+        const hasSetupToken = Boolean(setupToken && setupToken !== "CHANGE_ME" && setupToken.length >= 8);
         res.json({
           authenticated: false,
           needsBootstrap: false,
-          canProvision: !hasSuperAdmin && cfg.envConfigured,
+          canProvision: !hasSuperAdmin && (cfg.envConfigured || hasSetupToken),
           hasSuperAdmin,
-          envConfigured: cfg.envConfigured,
+          envConfigured: cfg.envConfigured || hasSetupToken,
           user: null,
           csrfToken: null,
         });
@@ -956,6 +972,226 @@ export function registerAuthRoutes(app: Express): void {
         "admin_user",
         createdUserId,
         `Super Admin provisioned via protected setup for ${cfg.envEmail}`,
+        ip
+      );
+
+      res.status(201).json({
+        user: mapUserRow(userRow),
+        csrfToken,
+      });
+    })
+  );
+
+  // Independent First-Time Super Admin Initialization via ADMIN_SETUP_TOKEN
+  app.post(
+    "/api/admin/auth/initialize",
+    asyncHandler(async (req, res) => {
+      const ip = getClientIp(req);
+      const limitKey = `initialize:${ip}`;
+      const limit = checkRateLimit(limitKey, MAX_PROVISION_ATTEMPTS);
+      if (!limit.allowed) {
+        res.setHeader("Retry-After", String(limit.retryAfterSec));
+        res.status(429).json({
+          error: `Too many initialization attempts. Try again in ${limit.retryAfterSec} seconds.`,
+        });
+        return;
+      }
+
+      if (!verifyRequestOrigin(req, res)) {
+        recordFailedAttempt(limitKey);
+        return;
+      }
+
+      const setupTokenEnv = getEnvString("ADMIN_SETUP_TOKEN");
+      if (!setupTokenEnv || setupTokenEnv === "CHANGE_ME" || setupTokenEnv.length < 8) {
+        res.status(503).json({
+          error: "Server initialization requires a valid ADMIN_SETUP_TOKEN environment variable (min 8 characters).",
+        });
+        return;
+      }
+
+      const name = String(req.body?.name || "").trim();
+      const email = String(req.body?.email || "").trim().toLowerCase();
+      const password = String(req.body?.password || "");
+      const confirmPassword = String(req.body?.confirmPassword || "");
+      const submittedToken = String(req.body?.setupToken || "").trim();
+
+      if (!submittedToken) {
+        recordFailedAttempt(limitKey);
+        res.status(400).json({ error: "One-time setup token is required." });
+        return;
+      }
+
+      if (!constantTimeEquals(submittedToken, setupTokenEnv)) {
+        recordFailedAttempt(limitKey);
+        res.status(401).json({ error: "Invalid one-time setup token." });
+        return;
+      }
+
+      if (name.length < 2 || name.length > 120) {
+        res.status(400).json({ error: "Full name must be between 2 and 120 characters." });
+        return;
+      }
+      if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+        res.status(400).json({ error: "Please provide a valid email address." });
+        return;
+      }
+
+      const passwordError = validateStrongPassword(password);
+      if (passwordError) {
+        res.status(400).json({ error: passwordError });
+        return;
+      }
+      if (password !== confirmPassword) {
+        res.status(400).json({ error: "Password and confirmation do not match." });
+        return;
+      }
+
+      if (!isDbReady()) {
+        const dbCfg = getMysqlConfig();
+        if (dbCfg.configured) {
+          await initDatabase({ skipAutoMigrate: true });
+        }
+        if (!isDbReady()) {
+          const dbStatus = getDbStatus();
+          res.status(503).json({
+            error: "MySQL database is unavailable. Verify DB_HOST, DB_PORT, DB_NAME, DB_USER, and DB_PASSWORD.",
+            errorCode: dbStatus.errorCode || "DB_UNAVAILABLE",
+            dbStatus,
+          });
+          return;
+        }
+      }
+
+      const pwHash = hashPassword(password);
+      if (!verifyPassword(password, pwHash)) {
+        res.status(500).json({ error: "Password verification failed during hashing." });
+        return;
+      }
+
+      try {
+        await runMysqlSchemaMigrations();
+      } catch (migErr: any) {
+        console.error("[CMS Auth] Schema migration error during initialization:", migErr?.code || "DB_MIGRATION_ERROR");
+        res.status(503).json({
+          error: "Database schema migration failed. Verify MySQL permissions and connectivity.",
+          errorCode: migErr?.code || "DB_MIGRATION_ERROR",
+        });
+        return;
+      }
+
+      let createdUserId = 0;
+      try {
+        createdUserId = await withTransaction(async (conn) => {
+          const existingSuper = await queryOne<{ id: number }>(
+            `SELECT u.id
+             FROM admin_users u
+             LEFT JOIN roles r ON r.id = u.role_id
+             WHERE r.name = 'super_admin' OR u.role_id = 1
+             LIMIT 1
+             FOR UPDATE`,
+            [],
+            conn
+          );
+          if (existingSuper) {
+            const err: any = new Error("Super Admin initialization is permanently locked because a Super Admin already exists.");
+            err.status = 403;
+            throw err;
+          }
+
+          let roleRow = await queryOne<{ id: number; name: string }>(
+            "SELECT id, name FROM roles WHERE id = 1 LIMIT 1",
+            [],
+            conn
+          );
+          if (!roleRow) {
+            await execute(
+              "INSERT IGNORE INTO roles (id, name, label, permissions_json) VALUES (1, ?, ?, ?)",
+              ["super_admin", "Super Admin", JSON.stringify(["*"])],
+              conn
+            );
+            await execute(
+              "INSERT IGNORE INTO roles (name, label, permissions_json) VALUES (?, ?, ?)",
+              [
+                "editor",
+                "Editor",
+                JSON.stringify([
+                  "dashboard:read",
+                  "pages:write",
+                  "blogs:write",
+                  "news:write",
+                  "about:write",
+                  "media:write",
+                  "seo:write",
+                ]),
+              ],
+              conn
+            );
+            roleRow = await queryOne<{ id: number; name: string }>(
+              "SELECT id, name FROM roles WHERE id = 1 LIMIT 1",
+              [],
+              conn
+            );
+          }
+          if (!roleRow || roleRow.name !== "super_admin") {
+            const err: any = new Error("Required Super Admin role (role_id = 1) is not seeded in the roles table.");
+            err.status = 500;
+            throw err;
+          }
+
+          const duplicateEmail = await queryOne<{ id: number }>(
+            "SELECT id FROM admin_users WHERE LOWER(email) = ? LIMIT 1 FOR UPDATE",
+            [email],
+            conn
+          );
+          if (duplicateEmail) {
+            const err: any = new Error("An account with this email already exists.");
+            err.status = 409;
+            throw err;
+          }
+
+          const info = await execute(
+            `INSERT INTO admin_users (name, email, password_hash, role_id, is_active, must_change_password)
+             VALUES (?, ?, ?, 1, 1, 0)`,
+            [name, email, pwHash],
+            conn
+          );
+          return Number(info.insertId);
+        });
+      } catch (err: any) {
+        if (err?.status) {
+          res.status(err.status).json({ error: err.message });
+          return;
+        }
+        if (err?.code === "ER_DUP_ENTRY") {
+          res.status(409).json({ error: "Super Admin initialization has already been completed." });
+          return;
+        }
+        throw err;
+      }
+
+      setupChallenges.clear();
+      clearSetupCookie(res, req);
+      clearRateLimit(limitKey);
+
+      const { sessionId, csrfToken } = await createSessionForUser(createdUserId, req);
+      setSessionCookie(res, req, sessionId);
+
+      const userRow = await queryOne<any>(
+        `SELECT u.*, r.name as role_name, r.label as role_label
+         FROM admin_users u JOIN roles r ON r.id = u.role_id
+         WHERE u.id = ?`,
+        [createdUserId]
+      );
+
+      await logAdminActivity(
+        createdUserId,
+        name,
+        "super_admin",
+        "initialize",
+        "admin_user",
+        createdUserId,
+        `Initial Super Admin created via /admin/setup for ${email}`,
         ip
       );
 
