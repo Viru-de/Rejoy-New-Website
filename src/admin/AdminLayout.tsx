@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   LayoutDashboard,
   Menu as MenuIcon,
@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import type { AdminUser } from '../types/cms';
 import { RejoyLogo } from '../components/RejoyLogo';
+import { ERP_APP_NAME } from '../config/appConfig';
 import { adminFetch, setCsrfToken } from './api';
 import { DashboardView, type AdminSectionKey } from './views/DashboardView';
 import { MenusManagerView } from './views/MenusManagerView';
@@ -75,6 +76,10 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
       ? { key: 'email-settings' as AdminSectionKey, label: 'Settings → Email Configuration (SMTP)' }
       : NAV_ITEMS.find((n) => n.key === section) || NAV_ITEMS[0];
 
+  useEffect(() => {
+    document.title = `${activeNav.label} | ${ERP_APP_NAME}`;
+  }, [activeNav.label]);
+
   const renderContent = () => {
     switch (section) {
       case 'dashboard':
@@ -108,11 +113,13 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
     <div className="min-h-screen bg-slate-100 dark:bg-[#070D1E] text-slate-900 dark:text-slate-100 flex">
       {/* Desktop Left Sidebar */}
       <aside className="hidden lg:flex w-[260px] shrink-0 flex-col bg-[#082C43] text-white border-r border-slate-800 sticky top-0 h-screen">
-        <div className="px-5 py-4 border-b border-white/10 flex items-center justify-between">
+        <div className="px-5 py-4 border-b border-white/10 flex items-center justify-between gap-2">
           <div className="bg-white px-2.5 py-1.5 rounded-lg">
             <RejoyLogo variant="dark" className="h-7 w-auto" />
           </div>
-          <span className="text-[10px] font-bold uppercase tracking-wider text-[#FDB813]">CMS</span>
+          <span className="text-[10px] font-bold uppercase tracking-wider text-[#FDB813] whitespace-nowrap">
+            {ERP_APP_NAME}
+          </span>
         </div>
 
         <nav className="flex-1 overflow-y-auto px-3 py-4 space-y-1">
@@ -170,7 +177,7 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
           <div className="fixed inset-0 bg-slate-950/70" onClick={() => setMobileSidebarOpen(false)} />
           <aside className="relative z-10 w-64 bg-[#082C43] text-white h-full flex flex-col">
             <div className="p-4 border-b border-white/10 flex items-center justify-between">
-              <span className="font-bold text-sm">Rejoy Solar CMS</span>
+              <span className="font-bold text-sm">{ERP_APP_NAME}</span>
               <button onClick={() => setMobileSidebarOpen(false)}>
                 <X className="w-5 h-5" />
               </button>
@@ -229,12 +236,12 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
             <button
               onClick={() => setMobileSidebarOpen(true)}
               className="lg:hidden p-1.5 rounded-lg border border-slate-200 dark:border-slate-700"
-              aria-label="Open CMS Menu"
+              aria-label={`Open ${ERP_APP_NAME} Menu`}
             >
               <PanelLeft className="w-5 h-5" />
             </button>
             <div className="text-xs sm:text-sm font-bold text-slate-900 dark:text-white font-poppins">
-              Admin Panel / <span className="text-[#0B4F6C] dark:text-[#FDB813]">{activeNav.label}</span>
+              {ERP_APP_NAME} / <span className="text-[#0B4F6C] dark:text-[#FDB813]">{activeNav.label}</span>
             </div>
           </div>
 

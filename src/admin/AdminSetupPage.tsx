@@ -1,6 +1,7 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { ArrowLeft, CheckCircle2, KeyRound, Lock, Mail, ShieldAlert, ShieldCheck, User } from 'lucide-react';
 import { RejoyLogo } from '../components/RejoyLogo';
+import { ERP_APP_NAME } from '../config/appConfig';
 import { adminFetch, setCsrfToken } from './api';
 import type { AdminUser } from '../types/cms';
 
@@ -23,6 +24,10 @@ export const AdminSetupPage: React.FC<AdminSetupPageProps> = ({
   const [submitting, setSubmitting] = useState(false);
   const [locked, setLocked] = useState(false);
   const [error, setError] = useState('');
+
+  useEffect(() => {
+    document.title = `Super Admin Setup | ${ERP_APP_NAME}`;
+  }, []);
 
   const passwordChecks = {
     length: password.length >= 12,
@@ -95,7 +100,7 @@ export const AdminSetupPage: React.FC<AdminSetupPageProps> = ({
             <ArrowLeft className="w-4 h-4" /> Back to Rejoy Website
           </button>
           <span className="text-[11px] font-bold uppercase tracking-wider text-[#FDB813] flex items-center gap-1">
-            <ShieldCheck className="w-3.5 h-3.5" /> Protected Setup
+            <ShieldCheck className="w-3.5 h-3.5" /> {ERP_APP_NAME} Setup
           </span>
         </div>
 
@@ -106,10 +111,10 @@ export const AdminSetupPage: React.FC<AdminSetupPageProps> = ({
             </div>
             <div>
               <h1 className="text-xl font-bold text-white font-poppins">
-                First-Time Super Admin Initialization
+                {ERP_APP_NAME} — Super Admin Initialization
               </h1>
               <p className="text-xs text-slate-400 mt-1">
-                Create the initial Super Admin account using your server-configured one-time setup token.
+                Create the initial {ERP_APP_NAME} Super Admin account using your server-configured one-time setup token.
               </p>
             </div>
           </div>

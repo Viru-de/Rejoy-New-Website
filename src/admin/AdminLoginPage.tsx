@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Lock, Mail, ArrowLeft, ShieldCheck, CheckCircle2, KeyRound } from 'lucide-react';
 import { RejoyLogo } from '../components/RejoyLogo';
+import { ERP_APP_NAME } from '../config/appConfig';
 import { adminFetch, fetchAuthStatus, setCsrfToken } from './api';
 import type { AdminUser } from '../types/cms';
 
@@ -25,6 +26,15 @@ export const AdminLoginPage: React.FC<AdminLoginPageProps> = ({
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [resetToken, setResetToken] = useState('');
+
+  useEffect(() => {
+    document.title =
+      mode === 'forgot'
+        ? `Reset Password | ${ERP_APP_NAME}`
+        : mode === 'reset'
+          ? `Set New Password | ${ERP_APP_NAME}`
+          : `Login | ${ERP_APP_NAME}`;
+  }, [mode]);
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -123,7 +133,7 @@ export const AdminLoginPage: React.FC<AdminLoginPageProps> = ({
             <ArrowLeft className="w-4 h-4" /> Back to Rejoy Website
           </button>
           <span className="text-[11px] font-semibold uppercase tracking-wider text-[#0B4F6C] flex items-center gap-1.5">
-            <ShieldCheck className="w-3.5 h-3.5" /> CMS Security
+            <ShieldCheck className="w-3.5 h-3.5" /> {ERP_APP_NAME} Security
           </span>
         </div>
 
@@ -139,17 +149,17 @@ export const AdminLoginPage: React.FC<AdminLoginPageProps> = ({
           <div className="border-b border-slate-100 pb-4 text-center">
             <h1 className="text-xl font-bold text-slate-900 font-poppins">
               {mode === 'forgot'
-                ? 'Reset Admin Password'
+                ? `Reset ${ERP_APP_NAME} Password`
                 : mode === 'reset'
-                  ? 'Set New Admin Password'
-                  : 'Website CMS & Admin Login'}
+                  ? `Set New ${ERP_APP_NAME} Password`
+                  : `${ERP_APP_NAME} Login`}
             </h1>
             <p className="text-xs text-slate-600 mt-1.5 leading-relaxed">
               {mode === 'forgot'
-                ? 'Enter your admin email to generate a secure single-use reset link.'
+                ? `Enter your ${ERP_APP_NAME} administrator email to generate a secure single-use reset link.`
                 : mode === 'reset'
                   ? 'Provide your reset token and choose a new strong password.'
-                  : 'Sign in with your administrator credentials to manage pages, blogs, SEO, and navigation.'}
+                  : `Sign in to ${ERP_APP_NAME} with your administrator credentials to manage pages, blogs, SEO, and system settings.`}
             </p>
           </div>
 
@@ -219,7 +229,7 @@ export const AdminLoginPage: React.FC<AdminLoginPageProps> = ({
                     disabled={submitting}
                     className="w-full py-3 rounded-xl bg-[#0B4F6C] hover:bg-[#083a50] text-white font-bold uppercase tracking-wider transition-colors disabled:opacity-60"
                   >
-                    {submitting ? 'Signing In...' : 'Sign In to Admin Panel'}
+                    {submitting ? 'Signing In...' : `Sign In to ${ERP_APP_NAME}`}
                   </button>
                   <div className="flex items-center justify-between pt-1 text-[11px] text-slate-500">
                     <button type="button" onClick={() => setMode('forgot')} className="hover:text-[#0B4F6C] font-medium">
@@ -311,7 +321,7 @@ export const AdminLoginPage: React.FC<AdminLoginPageProps> = ({
 
           <div className="border-t border-slate-100 pt-4 text-center">
             <p className="text-[11px] text-slate-500 font-medium">
-              CMS Created &amp; Developed by <span className="font-semibold text-slate-700">Klyia Technology</span>
+              {ERP_APP_NAME} &bull; Developed by <span className="font-semibold text-slate-700">Klyia Technology</span>
             </p>
           </div>
         </div>

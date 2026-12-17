@@ -8,7 +8,7 @@ import {
   hasSmtpEncryptionKey,
 } from "./cryptoService.js";
 
-const DEFAULT_APP_NAME = "Rejoy Solar Power";
+const DEFAULT_APP_NAME = "Rejoy ERP";
 const DEFAULT_PROVIDER = "Gmail";
 const DEFAULT_SMTP_HOST = "smtp.gmail.com";
 const DEFAULT_SMTP_PORT = 587;
@@ -1038,7 +1038,7 @@ export async function sendTestSmtpEmail(params: {
 
     const appName = testCfg.appName || DEFAULT_APP_NAME;
     const subject = `${appName} - SMTP Configuration Test`;
-    const bodyText = `Your ${appName} website email configuration is working successfully.`;
+    const bodyText = `Your ${appName} email configuration is working successfully.`;
     const html = `
       <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; color: #0f172a; border: 1px solid #e2e8f0; border-radius: 12px; overflow: hidden;">
         <div style="background: linear-gradient(90deg, #0B132B, #0B4F6C); color: #ffffff; padding: 20px 24px;">
@@ -1235,9 +1235,9 @@ export async function sendPasswordResetEmail(toEmail: string, resetUrl: string):
   const safeUrl = escapeHtml(resetUrl);
 
   const text = [
-    `${appName} - Admin Password Reset`,
+    `${appName} - Password Reset`,
     "",
-    `You requested a password reset for the ${appName} Admin Panel.`,
+    `You requested a password reset for ${appName}.`,
     "Open the following link within 30 minutes to set a new password:",
     resetUrl,
     "",
@@ -1248,13 +1248,13 @@ export async function sendPasswordResetEmail(toEmail: string, resetUrl: string):
     <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; color: #0f172a; border: 1px solid #e2e8f0; border-radius: 12px; overflow: hidden;">
       <div style="background: #0B132B; color: #ffffff; padding: 20px 24px;">
         <h2 style="margin: 0; font-size: 18px;">${escapeHtml(appName)}</h2>
-        <p style="margin: 4px 0 0; font-size: 12px; color: #cbd5e1;">Admin Panel Security Notification</p>
+        <p style="margin: 4px 0 0; font-size: 12px; color: #cbd5e1;">${escapeHtml(appName)} Security Notification</p>
       </div>
       <div style="padding: 24px; line-height: 1.6; font-size: 14px;">
-        <p>You requested a password reset for the <strong>${escapeHtml(appName)}</strong> Admin Panel.</p>
+        <p>You requested a password reset for <strong>${escapeHtml(appName)}</strong>.</p>
         <p>Use the button below within <strong>30 minutes</strong> to reset your password:</p>
         <p style="margin: 20px 0;">
-          <a href="${safeUrl}" style="display: inline-block; background: #0B4F6C; color: #ffffff; text-decoration: none; font-weight: bold; padding: 12px 20px; border-radius: 8px;">Reset Admin Password</a>
+          <a href="${safeUrl}" style="display: inline-block; background: #0B4F6C; color: #ffffff; text-decoration: none; font-weight: bold; padding: 12px 20px; border-radius: 8px;">Reset ${escapeHtml(appName)} Password</a>
         </p>
         <p style="font-size: 12px; color: #475569; word-break: break-all;">Direct link: ${safeUrl}</p>
         <p style="font-size: 12px; color: #64748b; margin-top: 20px;">If you did not request this, you can safely ignore this email.</p>
@@ -1292,7 +1292,7 @@ export async function sendLeadNotificationEmail(lead: LeadNotificationPayload): 
     : `[${appName}] New ${lead.propertyType || "Solar"} Inquiry from ${lead.fullName}`;
 
   const text = [
-    `${appName} - Website Lead Notification`,
+    `${appName} - Lead Notification`,
     "----------------------------------------",
     ...(lead.leadId ? [`Lead ID: #${lead.leadId}`] : []),
     `Source: ${lead.source || "website"}`,
@@ -1311,7 +1311,7 @@ export async function sendLeadNotificationEmail(lead: LeadNotificationPayload): 
     <div style="font-family: Arial, sans-serif; max-width: 640px; margin: 0 auto; color: #0f172a; border: 1px solid #e2e8f0; border-radius: 12px; overflow: hidden;">
       <div style="background: linear-gradient(90deg, #0B132B, #0B4F6C); color: #ffffff; padding: 20px 24px;">
         <h2 style="margin: 0; font-size: 18px;">${escapeHtml(appName)}</h2>
-        <p style="margin: 4px 0 0; font-size: 12px; color: #FDB813;">${isNewsletter ? "New Newsletter Subscriber" : "New Website Solar Consultation Request"}</p>
+        <p style="margin: 4px 0 0; font-size: 12px; color: #FDB813;">${isNewsletter ? "New Newsletter Subscriber" : "New Solar Consultation Request"}</p>
       </div>
       <div style="padding: 24px; font-size: 14px; line-height: 1.55;">
         <table style="width: 100%; border-collapse: collapse;">
@@ -1330,7 +1330,7 @@ export async function sendLeadNotificationEmail(lead: LeadNotificationPayload): 
         </div>
       </div>
       <div style="background: #f8fafc; padding: 12px 24px; font-size: 11px; color: #64748b; border-top: 1px solid #e2e8f0;">
-        Sent automatically by ${escapeHtml(appName)} website notification service.
+        Sent automatically by ${escapeHtml(appName)} notification service.
       </div>
     </div>
   `.trim();

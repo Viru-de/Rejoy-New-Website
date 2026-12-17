@@ -16,6 +16,7 @@ import {
   KeyRound,
 } from 'lucide-react';
 import { adminFetch } from '../api';
+import { ERP_APP_NAME, ERP_MAIL_FROM_NAME } from '../../config/appConfig';
 import type {
   AdminUser,
   EmailSettingsAdminRecord,
@@ -51,7 +52,7 @@ export const EmailSettingsView: React.FC<EmailSettingsViewProps> = ({ currentUse
   const [testing, setTesting] = useState(false);
 
   const [provider, setProvider] = useState('Gmail');
-  const [appName, setAppName] = useState('Rejoy Solar Power');
+  const [appName, setAppName] = useState(ERP_APP_NAME);
   const [smtpHost, setSmtpHost] = useState('smtp.gmail.com');
   const [smtpPort, setSmtpPort] = useState<number>(587);
   const [smtpSecurity, setSmtpSecurity] = useState<'STARTTLS' | 'SSL/TLS'>('STARTTLS');
@@ -60,7 +61,7 @@ export const EmailSettingsView: React.FC<EmailSettingsViewProps> = ({ currentUse
   const [showPassword, setShowPassword] = useState(false);
   const [hasSavedPassword, setHasSavedPassword] = useState(false);
   const [passwordMask, setPasswordMask] = useState('');
-  const [senderName, setSenderName] = useState('Rejoy Solar Power');
+  const [senderName, setSenderName] = useState(ERP_MAIL_FROM_NAME);
   const [senderEmail, setSenderEmail] = useState('');
   const [isEnabled, setIsEnabled] = useState(false);
 
@@ -78,14 +79,14 @@ export const EmailSettingsView: React.FC<EmailSettingsViewProps> = ({ currentUse
   const applyServerState = (data: EmailSettingsResponse) => {
     const s = data.settings;
     setProvider(s.provider || 'Gmail');
-    setAppName(s.appName || 'Rejoy Solar Power');
+    setAppName(s.appName || ERP_APP_NAME);
     setSmtpHost(s.smtpHost || 'smtp.gmail.com');
     setSmtpPort(Number(s.smtpPort || 587));
     setSmtpSecurity(s.smtpSecurity || (s.smtpSecure ? 'SSL/TLS' : 'STARTTLS'));
     setSmtpUsername(s.smtpUsername || '');
     setHasSavedPassword(Boolean(s.hasPassword));
     setPasswordMask(s.passwordMask || '');
-    setSenderName(s.senderName || 'Rejoy Solar Power');
+    setSenderName(s.senderName || ERP_MAIL_FROM_NAME);
     setSenderEmail(s.senderEmail || '');
     setIsEnabled(Boolean(s.isEnabled));
     setLastTestStatus(s.lastTestStatus);
@@ -151,14 +152,14 @@ export const EmailSettingsView: React.FC<EmailSettingsViewProps> = ({ currentUse
 
   const buildPayload = () => ({
     provider,
-    appName: appName.trim() || 'Rejoy Solar Power',
+    appName: appName.trim() || ERP_APP_NAME,
     smtpHost: smtpHost.trim() || 'smtp.gmail.com',
     smtpPort: Number(smtpPort) || 587,
     smtpSecure: smtpSecurity === 'SSL/TLS',
     smtpSecurity,
     smtpUsername: smtpUsername.trim(),
     ...(smtpPassword.trim() ? { smtpPassword: smtpPassword.trim() } : {}),
-    senderName: senderName.trim() || 'Rejoy Solar Power',
+    senderName: senderName.trim() || ERP_MAIL_FROM_NAME,
     senderEmail: (senderEmail.trim() || smtpUsername.trim()),
     isEnabled,
   });
@@ -464,7 +465,7 @@ export const EmailSettingsView: React.FC<EmailSettingsViewProps> = ({ currentUse
                 required
                 value={appName}
                 onChange={(e) => setAppName(e.target.value)}
-                placeholder="Rejoy Solar Power"
+                placeholder={ERP_APP_NAME}
                 className="w-full px-3 py-2 rounded-lg bg-slate-50 dark:bg-slate-900 border border-slate-300 dark:border-slate-700"
               />
             </div>
@@ -579,14 +580,14 @@ export const EmailSettingsView: React.FC<EmailSettingsViewProps> = ({ currentUse
 
             <div>
               <label className="block font-semibold mb-1 text-slate-700 dark:text-slate-300">
-                Sender Name
+                Email Sender Name
               </label>
               <input
                 type="text"
                 required
                 value={senderName}
                 onChange={(e) => setSenderName(e.target.value)}
-                placeholder="Rejoy Solar Power"
+                placeholder={ERP_MAIL_FROM_NAME}
                 className="w-full px-3 py-2 rounded-lg bg-slate-50 dark:bg-slate-900 border border-slate-300 dark:border-slate-700"
               />
             </div>
@@ -645,7 +646,7 @@ export const EmailSettingsView: React.FC<EmailSettingsViewProps> = ({ currentUse
             <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
               Validates your SMTP connection via {smtpSecurity} on port {smtpPort} and sends a test message with subject{' '}
               <span className="font-semibold text-slate-700 dark:text-slate-200">
-                &ldquo;{appName || 'Rejoy Solar Power'} - SMTP Configuration Test&rdquo;
+                &ldquo;{appName || ERP_APP_NAME} - SMTP Configuration Test&rdquo;
               </span>.
             </p>
 
@@ -700,7 +701,7 @@ export const EmailSettingsView: React.FC<EmailSettingsViewProps> = ({ currentUse
                 Turn ON <strong>2-Step Verification</strong> in your Google Account security settings (Google rejects normal passwords on SMTP).
               </li>
               <li>
-                Open Google App Passwords, create a password named <em>Rejoy Solar Power</em>, and copy the <strong>16-character App Password</strong>:
+                Open Google App Passwords, create a password named <em>{ERP_APP_NAME}</em>, and copy the <strong>16-character App Password</strong>:
                 <div className="mt-1">
                   <a
                     href="https://myaccount.google.com/apppasswords"

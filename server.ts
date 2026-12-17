@@ -456,6 +456,7 @@ async function startServer() {
   const distPath = resolveDistDir();
   const indexHtmlPath = path.join(distPath, "index.html");
   console.info("[Startup] Server configuration:", {
+    appName: getAppName(),
     buildId: SERVER_BUILD_ID,
     nodeVersion: process.version,
     nodeEnv: process.env.NODE_ENV || "unset",

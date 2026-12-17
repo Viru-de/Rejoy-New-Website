@@ -12,6 +12,7 @@ import {
   CheckCircle2,
 } from 'lucide-react';
 import { adminFetch } from '../api';
+import { ERP_APP_NAME } from '../../config/appConfig';
 import type { ActivityLogRecord } from '../../types/cms';
 
 export type AdminSectionKey =
@@ -94,7 +95,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onSelectSection })
       <div className="p-5 rounded-xl bg-white dark:bg-[#0B132B] border border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h2 className="text-base font-bold text-slate-900 dark:text-white font-poppins">
-            Rejoy Solar Power CMS Overview
+            {ERP_APP_NAME} Overview
           </h2>
           <p className="text-xs text-slate-500">
             All published changes take effect immediately on the live website without redeployment.
