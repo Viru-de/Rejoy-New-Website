@@ -10,6 +10,12 @@ import { registerPublicRoutes } from "./server/routes/publicRoutes.js";
 import { registerAdminRoutes } from "./server/routes/adminRoutes.js";
 import { injectSeoIntoHtml, resolveRedirectForPath } from "./server/cmsService.js";
 import { scheduleAutomaticBackups } from "./server/backupService.js";
+import {
+  getAppName,
+  validateMailConfig,
+  validateMailConfigOnStartup,
+  verifySmtpConnection,
+} from "./server/mailService.js";
 
 const app = express();
 const rawPort = (process.env.PORT || "").trim();
@@ -133,8 +139,10 @@ app.get("/api/health", (_req, res) => {
   const distPath = resolveDistDir();
   const dbStatus = getDbStatus();
   const dbCfg = getMysqlConfig();
+  const mailStatus = validateMailConfig();
   res.json({
     status: "ok",
+    appName: getAppName(),
     server: "express",
     runtime: runningCompiledBundle ? "dist/server.cjs" : "server.ts",
     mode: isProduction ? "production" : "development",
@@ -146,6 +154,15 @@ app.get("/api/health", (_req, res) => {
     apiPrefix: "/api",
     distIndexExists: fs.existsSync(path.join(distPath, "index.html")),
     hasGeminiKey: !!process.env.GEMINI_API_KEY && process.env.GEMINI_API_KEY !== "MY_GEMINI_API_KEY",
+    smtp: {
+      configured: mailStatus.configured,
+      host: mailStatus.host,
+      port: mailStatus.port,
+      secure: mailStatus.secure,
+      starttls: mailStatus.starttls,
+      fromName: mailStatus.fromName,
+      missingEnvVars: mailStatus.missingEnvVars,
+    },
     db: dbStatus,
     timestamp: new Date().toISOString(),
   });
@@ -452,6 +469,10 @@ async function startServer() {
   });
 
   logProvisionEnvDiagnostics("startup");
+  const mailStartupStatus = validateMailConfigOnStartup();
+  if (mailStartupStatus.configured) {
+    void verifySmtpConnection();
+  }
 
   const apiRoutes = collectRegisteredApiRoutes(app);
   console.info("[Startup] API route registration:", {
@@ -538,7 +559,7 @@ async function startServer() {
   // Start HTTP listener immediately so LiteSpeed/Passenger/reverse-proxies never 503 waiting on MySQL/backups
   const httpServer = app.listen(LISTEN_TARGET as any, () => {
     const label = typeof LISTEN_TARGET === "string" ? LISTEN_TARGET : `http://0.0.0.0:${LISTEN_TARGET}`;
-    console.log(`Rejoy Solar Power Server running on ${label} (${isProduction ? "production" : "development"})`);
+    console.log(`${getAppName()} Server running on ${label} (${isProduction ? "production" : "development"})`);
   });
 
   httpServer.on("error", (err: any) => {

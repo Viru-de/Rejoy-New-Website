@@ -5,12 +5,14 @@ import {
   generateSitemapXml,
   getPageById,
   getPublicBootstrap,
+  getSettingJson,
   mapBlogRow,
   mapNewsRow,
   mapSeoRow,
   normalizeSlug,
   promoteDueScheduledBlogs,
 } from "../cmsService.js";
+import { getMailConfig, sendLeadNotificationEmail } from "../mailService.js";
 
 export function registerPublicRoutes(app: Express): void {
   // Complete public CMS bootstrap (cached in-memory with instant invalidation on publish/save)
@@ -257,10 +259,42 @@ export function registerPublicRoutes(app: Express): void {
         [fullName, email, phone, city, serviceType, propertyType, message, source]
       );
 
+      const leadId = Number(info.insertId);
+      let recipientEmail = "";
+      try {
+        const companyInfo = await getSettingJson<{ contactRecipientEmail?: string; email?: string } | null>(
+          "company_info",
+          null
+        );
+        recipientEmail = String(companyInfo?.contactRecipientEmail || companyInfo?.email || "").trim();
+      } catch {
+        // Fallback to MAIL_FROM / SMTP_USER handled inside mailService
+      }
+      if (!recipientEmail) {
+        recipientEmail = getMailConfig().fromEmail;
+      }
+
+      const mailResult = await sendLeadNotificationEmail({
+        leadId,
+        recipientEmail,
+        fullName,
+        email,
+        phone,
+        city,
+        serviceType,
+        propertyType,
+        message,
+        source,
+      });
+
       res.status(201).json({
         ok: true,
-        id: Number(info.insertId),
+        id: leadId,
         message: "Inquiry received successfully.",
+        emailNotification: {
+          sent: mailResult.ok,
+          configured: mailResult.configured,
+        },
       });
     })
   );

@@ -1,9 +1,8 @@
 import crypto from "node:crypto";
-import net from "node:net";
-import tls from "node:tls";
 import type { Express, NextFunction, Request, RequestHandler, Response } from "express";
 import type { PoolConnection } from "mysql2/promise";
 import { getEnvBool, getEnvString } from "./env.js";
+import { sendPasswordResetEmail } from "./mailService.js";
 import {
   execute,
   getDbStatus,
@@ -657,79 +656,8 @@ export function verifyCsrfAndOrigin(req: AuthenticatedRequest, res: Response, ne
 }
 
 async function trySendResetEmail(toEmail: string, resetUrl: string): Promise<boolean> {
-  const host = (process.env.SMTP_HOST || "").trim();
-  const port = Number(process.env.SMTP_PORT || 587);
-  const user = (process.env.SMTP_USER || "").trim();
-  const pass = (process.env.SMTP_PASS || "").trim();
-  const from = (process.env.SMTP_FROM || user || "no-reply@rejoysolarpower.in").trim();
-
-  if (!host || !user || !pass) {
-    return false;
-  }
-
-  return new Promise((resolve) => {
-    const useTls = port === 465;
-    const socket: net.Socket | tls.TLSSocket = useTls
-      ? tls.connect({ host, port, rejectUnauthorized: true })
-      : net.connect({ host, port });
-
-    let step = 0;
-    let buffer = "";
-    const authPayload = Buffer.from(`\u0000${user}\u0000${pass}`).toString("base64");
-    const mailBody = [
-      `From: Rejoy Solar Power CMS <${from}>`,
-      `To: <${toEmail}>`,
-      "Subject: Rejoy Solar CMS Password Reset Request",
-      "Content-Type: text/plain; charset=utf-8",
-      "",
-      "You requested a password reset for the Rejoy Solar Power Admin Panel.",
-      `Open the following link within 30 minutes to reset your password:`,
-      resetUrl,
-      "",
-      "If you did not request this, you can safely ignore this email.",
-      ".",
-    ].join("\r\n");
-
-    const commands = [
-      `EHLO rejoysolarpower.in\r\n`,
-      `AUTH PLAIN ${authPayload}\r\n`,
-      `MAIL FROM:<${from}>\r\n`,
-      `RCPT TO:<${toEmail}>\r\n`,
-      `DATA\r\n`,
-      `${mailBody}\r\n`,
-      `QUIT\r\n`,
-    ];
-
-    const cleanup = (ok: boolean) => {
-      try {
-        socket.destroy();
-      } catch {
-        // ignore
-      }
-      resolve(ok);
-    };
-
-    socket.setTimeout(6000, () => cleanup(false));
-    socket.on("error", () => cleanup(false));
-    socket.on("data", (chunk) => {
-      buffer += chunk.toString("utf8");
-      if (!buffer.includes("\n")) return;
-      const lines = buffer.trim().split(/\r?\n/);
-      const last = lines[lines.length - 1];
-      if (!/^\d{3}\s/.test(last)) return;
-      buffer = "";
-      const code = Number(last.slice(0, 3));
-      if (code >= 400) {
-        cleanup(false);
-        return;
-      }
-      if (step < commands.length) {
-        socket.write(commands[step++]);
-      } else {
-        cleanup(true);
-      }
-    });
-  });
+  const result = await sendPasswordResetEmail(toEmail, resetUrl);
+  return result.ok;
 }
 
 export function registerAuthRoutes(app: Express): void {

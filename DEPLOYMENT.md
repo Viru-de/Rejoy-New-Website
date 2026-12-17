@@ -18,7 +18,9 @@ Configure the Node.js Web App in **Hostinger hPanel → Websites → Manage → 
 Configure these in Hostinger's Node.js environment variables panel (never commit secrets to Git):
 
 - `NODE_ENV=production`
+- `APP_NAME="Rejoy Solar Power"`
 - `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD` (and `DB_SSL` if required by your MySQL host)
+- `SMTP_HOST=smtp.gmail.com`, `SMTP_PORT=587`, `SMTP_SECURE=false`, `SMTP_USER`, `SMTP_PASS` (Gmail App Password), `MAIL_FROM_NAME="Rejoy Solar Power"`, `MAIL_FROM`
 - `ADMIN_SETUP_TOKEN` (only needed until first Super Admin is initialized)
 - Optional: `APP_URL=https://rejoysolarpower.com`, `GEMINI_API_KEY`
 
