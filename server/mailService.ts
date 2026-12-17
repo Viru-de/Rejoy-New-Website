@@ -12,6 +12,7 @@ const DEFAULT_APP_NAME = "Rejoy ERP";
 const DEFAULT_PROVIDER = "Gmail";
 const DEFAULT_SMTP_HOST = "smtp.gmail.com";
 const DEFAULT_SMTP_PORT = 587;
+export const OFFICIAL_CONTACT_EMAIL = "rejoysolarpower@gmail.com";
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export interface MailConfig {
@@ -1275,7 +1276,7 @@ export async function sendLeadNotificationEmail(lead: LeadNotificationPayload): 
   const resolved = await resolveEffectiveMailConfig();
   const cfg = resolved.config;
   const appName = cfg.appName || DEFAULT_APP_NAME;
-  const recipient = sanitizeHeaderValue(lead.recipientEmail) || cfg.fromEmail || cfg.user;
+  const recipient = sanitizeHeaderValue(lead.recipientEmail) || cfg.fromEmail || cfg.user || OFFICIAL_CONTACT_EMAIL;
 
   if (!recipient) {
     return {

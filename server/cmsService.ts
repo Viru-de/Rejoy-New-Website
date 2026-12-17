@@ -919,7 +919,7 @@ export async function injectSeoIntoHtml(html: string, pathname: string): Promise
       url: "https://rejoysolarpower.in",
       logo: logoUrl,
       telephone: bootstrap.settings.phone || "+91 97705 77527",
-      email: bootstrap.settings.email || "info@rejoysolarpower.in",
+      email: bootstrap.settings.email || "rejoysolarpower@gmail.com",
     },
     {
       "@context": "https://schema.org",

@@ -12,7 +12,7 @@ import {
   normalizeSlug,
   promoteDueScheduledBlogs,
 } from "../cmsService.js";
-import { getMailConfig, sendLeadNotificationEmail } from "../mailService.js";
+import { getMailConfig, OFFICIAL_CONTACT_EMAIL, sendLeadNotificationEmail } from "../mailService.js";
 
 export function registerPublicRoutes(app: Express): void {
   // Complete public CMS bootstrap (cached in-memory with instant invalidation on publish/save)
@@ -270,8 +270,8 @@ export function registerPublicRoutes(app: Express): void {
       } catch {
         // Fallback to MAIL_FROM / SMTP_USER handled inside mailService
       }
-      if (!recipientEmail) {
-        recipientEmail = getMailConfig().fromEmail;
+      if (!recipientEmail || recipientEmail.toLowerCase() === "info@rejoysolarpower.in") {
+        recipientEmail = getMailConfig().fromEmail || OFFICIAL_CONTACT_EMAIL;
       }
 
       const mailResult = await sendLeadNotificationEmail({

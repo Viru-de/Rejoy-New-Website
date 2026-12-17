@@ -21,7 +21,7 @@ INSERT IGNORE INTO `company_details` (
   '+91 97705 77527',
   '+919770577527',
   '919770577527',
-  'info@rejoysolarpower.in',
+  'rejoysolarpower@gmail.com',
   'support@rejoysolarpower.in',
   'Pragati Nagar, Near Samaira Inn, Risali, Bhilai, Chhattisgarh 490006',
   'Bhilai',

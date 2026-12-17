@@ -530,7 +530,7 @@ export const EmailSettingsView: React.FC<EmailSettingsViewProps> = ({ currentUse
                     setSenderEmail(val);
                   }
                 }}
-                placeholder="youraccount@gmail.com"
+                placeholder="rejoysolarpower@gmail.com"
                 autoComplete="off"
                 className="w-full px-3 py-2 rounded-lg bg-slate-50 dark:bg-slate-900 border border-slate-300 dark:border-slate-700"
               />
@@ -600,7 +600,7 @@ export const EmailSettingsView: React.FC<EmailSettingsViewProps> = ({ currentUse
                 type="email"
                 value={senderEmail}
                 onChange={(e) => setSenderEmail(e.target.value)}
-                placeholder="youraccount@gmail.com"
+                placeholder="rejoysolarpower@gmail.com"
                 className="w-full px-3 py-2 rounded-lg bg-slate-50 dark:bg-slate-900 border border-slate-300 dark:border-slate-700"
               />
             </div>
@@ -715,7 +715,7 @@ export const EmailSettingsView: React.FC<EmailSettingsViewProps> = ({ currentUse
                 </div>
               </li>
               <li>
-                Enter your full <code className="font-mono">@gmail.com</code> address in <strong>SMTP Username</strong> &amp; <strong>Sender Email</strong>, and paste the 16-character App Password (spaces are automatically stripped).
+                Enter your full <code className="font-mono">rejoysolarpower@gmail.com</code> address in <strong>SMTP Username</strong> &amp; <strong>Sender Email</strong>, and paste the 16-character App Password generated specifically for that account (spaces are automatically stripped).
               </li>
               <li>
                 Keep Host: <strong>smtp.gmail.com</strong>, Port: <strong>587</strong>, Security: <strong>STARTTLS</strong>.

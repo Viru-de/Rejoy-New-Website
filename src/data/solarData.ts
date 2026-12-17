@@ -25,7 +25,7 @@ export const COMPANY_DETAILS = {
   phone: '+91 97705 77527',
   phoneRaw: '+919770577527',
   whatsappRaw: '919770577527',
-  email: 'info@rejoysolarpower.in',
+  email: 'rejoysolarpower@gmail.com',
   emailSecondary: 'support@rejoysolarpower.in',
   address: 'Pragati Nagar, Near Samaira Inn, Risali, Bhilai, Chhattisgarh 490006',
   city: 'Bhilai',

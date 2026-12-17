@@ -20,7 +20,7 @@ Configure these in Hostinger's Node.js environment variables panel (never commit
 - `NODE_ENV=production`
 - `APP_NAME="Rejoy ERP"`
 - `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD` (and `DB_SSL` if required by your MySQL host)
-- `SMTP_HOST=smtp.gmail.com`, `SMTP_PORT=587`, `SMTP_SECURE=false`, `SMTP_USER`, `SMTP_PASS` (Gmail App Password), `MAIL_FROM_NAME="Rejoy ERP"`, `MAIL_FROM`
+- `SMTP_HOST=smtp.gmail.com`, `SMTP_PORT=587`, `SMTP_SECURE=false`, `SMTP_USER=rejoysolarpower@gmail.com`, `SMTP_PASS` (Gmail App Password generated for `rejoysolarpower@gmail.com`), `MAIL_FROM_NAME="Rejoy ERP"`, `MAIL_FROM=rejoysolarpower@gmail.com`
 - `SMTP_ENCRYPTION_KEY` *(required if storing/editing Gmail App Password in Admin Dashboard → Email Configuration; generate 64-char hex via `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"`)*
 - `ADMIN_SETUP_TOKEN` (only needed until first Super Admin is initialized)
 - Optional: `APP_URL=https://rejoysolarpower.com`, `GEMINI_API_KEY`
