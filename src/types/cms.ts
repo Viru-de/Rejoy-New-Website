@@ -471,4 +471,6 @@ export interface EmailSettingsRuntimeInfo {
   hasEncryptionKey: boolean;
   envFallbackConfigured: boolean;
   connectionStatus: 'connected' | 'error' | 'not_tested' | 'disabled';
+  passwordDecryptable: boolean;
+  passwordWarning: string | null;
 }

@@ -12,6 +12,8 @@ import {
   ShieldCheck,
   Lock,
   Loader2,
+  ExternalLink,
+  KeyRound,
 } from 'lucide-react';
 import { adminFetch } from '../api';
 import type {
@@ -172,8 +174,8 @@ export const EmailSettingsView: React.FC<EmailSettingsViewProps> = ({ currentUse
         setError('Please enter your Gmail / SMTP Username before enabling email delivery.');
         return;
       }
-      if (!hasSavedPassword && !smtpPassword.trim()) {
-        setError('Please enter your Gmail App Password before enabling email delivery.');
+      if ((!hasSavedPassword || runtime?.passwordDecryptable === false) && !smtpPassword.trim()) {
+        setError('Please enter your 16-character Gmail App Password before enabling email delivery.');
         return;
       }
       if (!senderEmail.trim() && !smtpUsername.trim()) {
@@ -294,7 +296,28 @@ export const EmailSettingsView: React.FC<EmailSettingsViewProps> = ({ currentUse
             <p className="text-slate-500 dark:text-slate-400">
               Configure Gmail SMTP via STARTTLS for contact forms, quote inquiries, newsletter alerts, and admin password resets.
             </p>
-            <div className="flex flex-wrap items-center gap-4 pt-1 text-[11px] text-slate-500 dark:text-slate-400">
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 pt-1 text-[11px] text-slate-500 dark:text-slate-400">
+              <span className="flex items-center gap-1">
+                {lastTestStatus === 'success' ? (
+                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500" />
+                ) : lastTestStatus === 'failed' ? (
+                  <XCircle className="w-3.5 h-3.5 text-red-500" />
+                ) : (
+                  <Clock className="w-3.5 h-3.5 text-amber-500" />
+                )}
+                <strong>Last Test Result:</strong>{' '}
+                {lastTestStatus === 'success' ? (
+                  <span className="text-emerald-600 dark:text-emerald-400 font-semibold">
+                    Success ({formatTimestamp(lastTestedAt)})
+                  </span>
+                ) : lastTestStatus === 'failed' ? (
+                  <span className="text-red-600 dark:text-red-400 font-semibold">
+                    Failed ({formatTimestamp(lastTestedAt)})
+                  </span>
+                ) : (
+                  <span>Not tested yet</span>
+                )}
+              </span>
               <span className="flex items-center gap-1">
                 <Clock className="w-3.5 h-3.5 text-[#0B4F6C] dark:text-[#FDB813]" />
                 <strong>Last Successful Test:</strong> {formatTimestamp(lastSuccessfulTestAt)}
@@ -341,6 +364,20 @@ export const EmailSettingsView: React.FC<EmailSettingsViewProps> = ({ currentUse
             <div className="font-bold">Server Encryption Key Required (SMTP_ENCRYPTION_KEY)</div>
             <p className="text-[11px] leading-relaxed">
               Add <code className="px-1.5 py-0.5 rounded bg-amber-200/60 dark:bg-amber-900/60 font-mono">SMTP_ENCRYPTION_KEY</code> (a 64-character hex secret) in Hostinger Environment Variables before saving a Gmail App Password in the database. Plaintext passwords are never stored.
+            </p>
+          </div>
+        </div>
+      )}
+
+      {/* Missing or Undecryptable Saved Password Warning */}
+      {runtime && runtime.hasEncryptionKey && (runtime.passwordWarning || !hasSavedPassword || !runtime.passwordDecryptable) && (
+        <div className="p-4 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-300 dark:border-amber-700/60 flex items-start gap-3 text-amber-900 dark:text-amber-200">
+          <KeyRound className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+          <div className="space-y-1">
+            <div className="font-bold">Gmail App Password Attention Needed</div>
+            <p className="text-[11px] leading-relaxed">
+              {runtime.passwordWarning ||
+                'No valid Gmail App Password is currently available. Enter your 16-character Google App Password below and click Save Configuration.'}
             </p>
           </div>
         </div>
@@ -501,13 +538,17 @@ export const EmailSettingsView: React.FC<EmailSettingsViewProps> = ({ currentUse
             <div>
               <div className="flex items-center justify-between mb-1">
                 <label className="font-semibold text-slate-700 dark:text-slate-300">
-                  SMTP App Password
+                  SMTP App Password (16-char Google App Password)
                 </label>
-                {hasSavedPassword && (
+                {hasSavedPassword && runtime?.passwordDecryptable !== false ? (
                   <span className="text-[10px] font-bold text-emerald-600 dark:text-emerald-400">
                     Encrypted ({passwordMask || '••••••••••••••••'})
                   </span>
-                )}
+                ) : hasSavedPassword && runtime?.passwordDecryptable === false ? (
+                  <span className="text-[10px] font-bold text-red-600 dark:text-red-400">
+                    Decryption Failed — Re-enter
+                  </span>
+                ) : null}
               </div>
               <div className="relative">
                 <input
@@ -515,9 +556,9 @@ export const EmailSettingsView: React.FC<EmailSettingsViewProps> = ({ currentUse
                   value={smtpPassword}
                   onChange={(e) => setSmtpPassword(e.target.value)}
                   placeholder={
-                    hasSavedPassword
-                      ? 'Saved & masked — enter new App Password to update'
-                      : 'Enter 16-character Gmail App Password'
+                    hasSavedPassword && runtime?.passwordDecryptable !== false
+                      ? 'Saved & masked — leave blank to keep or enter new App Password'
+                      : 'Enter 16-character Google App Password (e.g., xxxx xxxx xxxx xxxx)'
                   }
                   autoComplete="new-password"
                   className="w-full pl-3 pr-10 py-2 rounded-lg bg-slate-50 dark:bg-slate-900 border border-slate-300 dark:border-slate-700"
@@ -531,6 +572,9 @@ export const EmailSettingsView: React.FC<EmailSettingsViewProps> = ({ currentUse
                   {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                 </button>
               </div>
+              <p className="mt-1 text-[10px] text-slate-500 dark:text-slate-400 leading-relaxed">
+                Use a Google App Password (not your regular Gmail password). Spaces are removed automatically during login. Leave blank to keep your existing saved password.
+              </p>
             </div>
 
             <div>
@@ -646,17 +690,39 @@ export const EmailSettingsView: React.FC<EmailSettingsViewProps> = ({ currentUse
             )}
           </form>
 
-          <div className="p-5 rounded-xl bg-slate-50 dark:bg-slate-900/70 border border-slate-200 dark:border-slate-800 space-y-2.5 text-[11px] text-slate-600 dark:text-slate-300">
+          <div className="p-5 rounded-xl bg-slate-50 dark:bg-slate-900/70 border border-slate-200 dark:border-slate-800 space-y-3 text-[11px] text-slate-600 dark:text-slate-300">
             <div className="font-bold text-slate-800 dark:text-white flex items-center gap-1.5">
               <ShieldCheck className="w-4 h-4 text-[#0B4F6C] dark:text-[#FDB813]" />
-              Gmail SMTP Quick Checklist
+              How to Fix Gmail 535 Authentication Errors
             </div>
-            <ul className="space-y-1.5 list-disc list-inside leading-relaxed">
-              <li>Host: <strong>smtp.gmail.com</strong>, Port: <strong>587</strong>, Security: <strong>STARTTLS</strong>.</li>
-              <li>Enable <strong>2-Step Verification</strong> on your Google Account and generate a 16-character <strong>App Password</strong>.</li>
-              <li>Set <strong>Sender Email</strong> to match your authenticated Gmail address (or verified Send-As alias).</li>
-              <li>Saved App Passwords are encrypted with <strong>AES-256-GCM</strong> using your server&apos;s <code className="font-mono">SMTP_ENCRYPTION_KEY</code>.</li>
-            </ul>
+            <ol className="space-y-1.5 list-decimal list-inside leading-relaxed">
+              <li>
+                Turn ON <strong>2-Step Verification</strong> in your Google Account security settings (Google rejects normal passwords on SMTP).
+              </li>
+              <li>
+                Open Google App Passwords, create a password named <em>Rejoy Solar Power</em>, and copy the <strong>16-character App Password</strong>:
+                <div className="mt-1">
+                  <a
+                    href="https://myaccount.google.com/apppasswords"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 font-semibold text-[#0B4F6C] dark:text-[#FDB813] hover:underline break-all"
+                  >
+                    <span>https://myaccount.google.com/apppasswords</span>
+                    <ExternalLink className="w-3 h-3 shrink-0" />
+                  </a>
+                </div>
+              </li>
+              <li>
+                Enter your full <code className="font-mono">@gmail.com</code> address in <strong>SMTP Username</strong> &amp; <strong>Sender Email</strong>, and paste the 16-character App Password (spaces are automatically stripped).
+              </li>
+              <li>
+                Keep Host: <strong>smtp.gmail.com</strong>, Port: <strong>587</strong>, Security: <strong>STARTTLS</strong>.
+              </li>
+              <li>
+                Saved passwords are encrypted with <strong>AES-256-GCM</strong> using your server&apos;s <code className="font-mono">SMTP_ENCRYPTION_KEY</code>.
+              </li>
+            </ol>
           </div>
         </div>
       </div>

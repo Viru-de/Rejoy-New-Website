@@ -91,6 +91,8 @@ export interface EmailSettingsRuntimeStatus {
   hasEncryptionKey: boolean;
   envFallbackConfigured: boolean;
   connectionStatus: "connected" | "error" | "not_tested" | "disabled";
+  passwordDecryptable: boolean;
+  passwordWarning: string | null;
 }
 
 export interface SaveEmailSettingsInput {
@@ -172,6 +174,10 @@ function maskEmail(email: string): string {
   return `${local.slice(0, 2)}***${domain}`;
 }
 
+function normalizeSmtpPasswordForAuth(rawPassword: string): string {
+  return String(rawPassword || "").replace(/\s+/g, "");
+}
+
 function sanitizeMailErrorMessage(err: unknown, secretPass: string): {
   code: string;
   responseCode?: number;
@@ -179,15 +185,18 @@ function sanitizeMailErrorMessage(err: unknown, secretPass: string): {
   message: string;
 } {
   const anyErr = err as any;
-  const code = typeof anyErr?.code === "string" ? anyErr.code : "SMTP_ERROR";
+  const rawCode = typeof anyErr?.code === "string" ? anyErr.code : "SMTP_ERROR";
   const responseCode = typeof anyErr?.responseCode === "number" ? anyErr.responseCode : undefined;
   const command = typeof anyErr?.command === "string" ? anyErr.command : undefined;
 
   let msg = typeof anyErr?.message === "string" ? anyErr.message : String(err || "Unknown SMTP error");
 
-  if (secretPass) {
-    msg = msg.split(secretPass).join("[REDACTED]");
-    const base64Pass = Buffer.from(secretPass, "utf8").toString("base64");
+  const secretVariants = Array.from(
+    new Set([secretPass, normalizeSmtpPasswordForAuth(secretPass)].filter(Boolean))
+  );
+  for (const variant of secretVariants) {
+    msg = msg.split(variant).join("[REDACTED]");
+    const base64Pass = Buffer.from(variant, "utf8").toString("base64");
     if (base64Pass) {
       msg = msg.split(base64Pass).join("[REDACTED]");
     }
@@ -195,11 +204,33 @@ function sanitizeMailErrorMessage(err: unknown, secretPass: string): {
 
   msg = msg.replace(/(AUTH\s+(?:PLAIN|LOGIN)\s+)[A-Za-z0-9+/=]+/gi, "$1[REDACTED]");
 
-  if (code === "EAUTH" || responseCode === 535) {
-    msg = `${msg} (Check SMTP Username and Gmail App Password)`;
+  const upperMsg = msg.toUpperCase();
+  const upperCode = rawCode.toUpperCase();
+
+  let friendlyMessage = msg;
+  let normalizedCode = rawCode;
+
+  if (responseCode === 535 || upperMsg.includes("535 5.7.8") || upperMsg.includes("535-5.7.8")) {
+    normalizedCode = "535 5.7.8";
+    friendlyMessage =
+      "Gmail rejected username or App Password (535 5.7.8). Use your full Gmail address as SMTP Username and a 16-character Google App Password (not your regular Google Account password).";
+  } else if (responseCode === 534 || upperMsg.includes("534 5.7.9") || upperMsg.includes("534-5.7.9")) {
+    normalizedCode = "534 5.7.9";
+    friendlyMessage =
+      "Google account security or App Password requirements failed (534 5.7.9). Enable 2-Step Verification on your Google Account and generate an App Password at https://myaccount.google.com/apppasswords.";
+  } else if (upperCode === "EAUTH") {
+    normalizedCode = "EAUTH";
+    friendlyMessage = `SMTP authentication failed (EAUTH). Verify your Gmail username and App Password. (${msg})`;
+  } else if (upperCode === "ETIMEDOUT") {
+    normalizedCode = "ETIMEDOUT";
+    friendlyMessage =
+      "SMTP connection timed out (ETIMEDOUT). Verify outbound port 587 (STARTTLS) connectivity to smtp.gmail.com on your server.";
+  } else if (upperCode === "ESOCKET" || upperCode === "ECONNECTION" || upperCode === "ECONNREFUSED") {
+    normalizedCode = "ESOCKET";
+    friendlyMessage = `SMTP connection or TLS error (ESOCKET). Verify SMTP Host (smtp.gmail.com), Port (587), and STARTTLS security (SMTP_SECURE=false). (${msg})`;
   }
 
-  return { code, responseCode, command, message: msg };
+  return { code: normalizedCode, responseCode, command, message: friendlyMessage };
 }
 
 export function getMailConfig(): MailConfig {
@@ -214,14 +245,15 @@ export function getMailConfig(): MailConfig {
 
   const secure = getEnvBool("SMTP_SECURE", false);
   const starttls = !secure && port === 587;
-  const user = getEnvString("SMTP_USER", "");
-  const pass = getEnvString("SMTP_PASS", "");
+  const user = getEnvString("SMTP_USER", "").trim();
+  const pass = getEnvString("SMTP_PASS", "").trim();
+  const cleanPass = normalizeSmtpPasswordForAuth(pass);
   const fromName = sanitizeHeaderValue(getEnvString("MAIL_FROM_NAME", appName)) || appName;
   const fromEmail = sanitizeHeaderValue(
     getEnvString("MAIL_FROM", "") || getEnvString("SMTP_FROM", "") || user
   );
 
-  const envReady = Boolean(host && port > 0 && isValidEmail(user) && pass && isValidEmail(fromEmail));
+  const envReady = Boolean(host && port > 0 && isValidEmail(user) && cleanPass && isValidEmail(fromEmail));
 
   return {
     provider: DEFAULT_PROVIDER,
@@ -443,7 +475,8 @@ export async function resolveEffectiveMailConfig(): Promise<{
   }
 
   const host = String(dbRow.smtp_host || DEFAULT_SMTP_HOST).trim();
-  const configured = Boolean(host && port > 0 && isValidEmail(user) && pass && isValidEmail(fromEmail));
+  const cleanPass = normalizeSmtpPasswordForAuth(pass);
+  const configured = Boolean(host && port > 0 && isValidEmail(user) && cleanPass && isValidEmail(fromEmail));
 
   return {
     config: {
@@ -461,7 +494,7 @@ export async function resolveEffectiveMailConfig(): Promise<{
       isEnabled: true,
     },
     configured,
-    error: configured ? undefined : "Saved SMTP configuration is incomplete (check host, username, password, and sender email).",
+    error: configured ? undefined : "Saved SMTP configuration is incomplete (check host, username, App Password, and sender email).",
   };
 }
 
@@ -475,6 +508,7 @@ export async function getAdminEmailSettingsView(): Promise<{
   const hasEncKey = hasSmtpEncryptionKey();
 
   if (!row) {
+    const envHasPass = Boolean(normalizeSmtpPasswordForAuth(envCfg.pass));
     return {
       settings: {
         id: null,
@@ -485,8 +519,8 @@ export async function getAdminEmailSettingsView(): Promise<{
         smtpSecure: envCfg.secure,
         smtpSecurity: envCfg.secure ? "SSL/TLS" : "STARTTLS",
         smtpUsername: envCfg.user,
-        hasPassword: Boolean(envCfg.pass),
-        passwordMask: envCfg.pass ? "••••••••••••••••" : "",
+        hasPassword: envHasPass,
+        passwordMask: envHasPass ? "••••••••••••••••" : "",
         senderName: envCfg.fromName,
         senderEmail: envCfg.fromEmail,
         isEnabled: envFallbackConfigured,
@@ -501,13 +535,48 @@ export async function getAdminEmailSettingsView(): Promise<{
         hasEncryptionKey: hasEncKey,
         envFallbackConfigured,
         connectionStatus: envFallbackConfigured ? "not_tested" : "disabled",
+        passwordDecryptable: envHasPass,
+        passwordWarning: envHasPass
+          ? null
+          : "No Gmail App Password is saved yet. Enter your 16-character Google App Password and save.",
       },
     };
   }
 
   const secure = Boolean(row.smtp_secure);
   const isEnabled = Boolean(row.is_enabled);
-  const hasPassword = Boolean(row.smtp_password_encrypted);
+  const hasStoredEncryptedPassword = Boolean(row.smtp_password_encrypted);
+  const hasEnvPasswordMatch = Boolean(
+    !hasStoredEncryptedPassword &&
+      normalizeSmtpPasswordForAuth(envCfg.pass) &&
+      (!row.smtp_username ||
+        row.smtp_username.trim().toLowerCase() === envCfg.user.trim().toLowerCase())
+  );
+  const hasPassword = hasStoredEncryptedPassword || hasEnvPasswordMatch;
+
+  let passwordDecryptable = false;
+  let passwordWarning: string | null = null;
+
+  if (hasStoredEncryptedPassword) {
+    try {
+      const decrypted = decryptSmtpPassword(row.smtp_password_encrypted!);
+      if (normalizeSmtpPasswordForAuth(decrypted)) {
+        passwordDecryptable = true;
+      } else {
+        passwordWarning = "Saved SMTP password is empty after decryption. Enter a new Gmail App Password and save.";
+      }
+    } catch (err: any) {
+      passwordDecryptable = false;
+      passwordWarning =
+        err?.message ||
+        "Saved SMTP password cannot be decrypted. Verify SMTP_ENCRYPTION_KEY or re-enter your Gmail App Password.";
+    }
+  } else if (hasEnvPasswordMatch) {
+    passwordDecryptable = true;
+  } else {
+    passwordWarning = "No Gmail App Password is saved in the database. Enter your 16-character Google App Password and save.";
+  }
+
   const lastTestStatus =
     row.last_test_status === "success" || row.last_test_status === "failed"
       ? row.last_test_status
@@ -516,6 +585,8 @@ export async function getAdminEmailSettingsView(): Promise<{
   let connectionStatus: EmailSettingsRuntimeStatus["connectionStatus"] = "not_tested";
   if (!isEnabled) {
     connectionStatus = "disabled";
+  } else if (!passwordDecryptable) {
+    connectionStatus = "error";
   } else if (lastTestStatus === "success") {
     connectionStatus = "connected";
   } else if (lastTestStatus === "failed") {
@@ -548,6 +619,8 @@ export async function getAdminEmailSettingsView(): Promise<{
       hasEncryptionKey: hasEncKey,
       envFallbackConfigured,
       connectionStatus,
+      passwordDecryptable,
+      passwordWarning,
     },
   };
 }
@@ -649,8 +722,22 @@ export async function saveEmailSettingsToDb(input: SaveEmailSettingsInput): Prom
   if (normalized.clearPassword) {
     encryptedPassword = null;
   } else if (normalized.newPassword) {
-    // Throws descriptive error if SMTP_ENCRYPTION_KEY is missing (never stores plaintext)
+    const cleanedForAuth = normalizeSmtpPasswordForAuth(normalized.newPassword);
+    if (!cleanedForAuth) {
+      throw new Error("SMTP App Password cannot be empty or whitespace only.");
+    }
+    // Preserve trimmed original password in AES-256-GCM encrypted storage, then verify decryption immediately
     encryptedPassword = encryptSmtpPassword(normalized.newPassword);
+    const verifiedPlain = decryptSmtpPassword(encryptedPassword);
+    if (verifiedPlain !== normalized.newPassword) {
+      throw new Error("AES-256-GCM password encryption round-trip verification failed.");
+    }
+  } else if (existing?.smtp_password_encrypted && normalized.isEnabled) {
+    // Verify existing encrypted password can still be decrypted before enabling
+    const existingDecrypted = decryptSmtpPassword(existing.smtp_password_encrypted);
+    if (!normalizeSmtpPasswordForAuth(existingDecrypted)) {
+      throw new Error("Saved SMTP password is empty. Enter your Gmail App Password and save.");
+    }
   }
 
   const validationError = validateSettingsFields(
@@ -719,30 +806,39 @@ export async function saveEmailSettingsToDb(input: SaveEmailSettingsInput): Prom
   return getAdminEmailSettingsView();
 }
 
-function getOrCreateTransporter(cfg: MailConfig): Transporter {
-  const passDigest = crypto.createHash("sha256").update(cfg.pass).digest("hex").slice(0, 12);
-  const key = `${cfg.host}|${cfg.port}|${cfg.secure}|${cfg.user}|${passDigest}`;
-  if (cachedTransporter && cachedTransporterKey === key) {
-    return cachedTransporter;
-  }
+function createSmtpTransporter(cfg: MailConfig): Transporter {
+  const cleanUser = cfg.user.trim();
+  const cleanPass = normalizeSmtpPasswordForAuth(cfg.pass);
 
-  cachedTransporter = nodemailer.createTransport({
-    host: cfg.host,
+  return nodemailer.createTransport({
+    host: cfg.host.trim(),
     port: cfg.port,
     secure: cfg.secure,
-    requireTLS: cfg.starttls,
     auth: {
-      user: cfg.user,
-      pass: cfg.pass,
+      user: cleanUser,
+      pass: cleanPass,
     },
-    connectionTimeout: 10000,
-    greetingTimeout: 10000,
-    socketTimeout: 15000,
+    requireTLS: !cfg.secure,
+    connectionTimeout: 20000,
+    greetingTimeout: 20000,
+    socketTimeout: 30000,
     tls: {
       minVersion: "TLSv1.2",
       rejectUnauthorized: true,
     },
   });
+}
+
+function getOrCreateTransporter(cfg: MailConfig): Transporter {
+  const cleanUser = cfg.user.trim();
+  const cleanPass = normalizeSmtpPasswordForAuth(cfg.pass);
+  const passDigest = crypto.createHash("sha256").update(cleanPass).digest("hex").slice(0, 12);
+  const key = `${cfg.host.trim()}|${cfg.port}|${cfg.secure}|${cleanUser}|${passDigest}`;
+  if (cachedTransporter && cachedTransporterKey === key) {
+    return cachedTransporter;
+  }
+
+  cachedTransporter = createSmtpTransporter(cfg);
   cachedTransporterKey = key;
   return cachedTransporter;
 }
@@ -890,41 +986,54 @@ export async function sendTestSmtpEmail(params: {
     testCfg = envCfg;
   }
 
-  if (
-    !testCfg.host ||
-    !testCfg.port ||
-    !isValidEmail(testCfg.user) ||
-    !testCfg.pass ||
-    !isValidEmail(testCfg.fromEmail)
-  ) {
+  const cleanTestUser = testCfg.user.trim();
+  const cleanTestPass = normalizeSmtpPasswordForAuth(testCfg.pass);
+
+  if (!testCfg.host || !testCfg.port) {
     return {
       ok: false,
       errorCode: "SMTP_NOT_CONFIGURED",
-      error: "Complete SMTP Host, Port, Username, App Password, and Sender Email before testing.",
+      error: "SMTP Host and Port are required before testing.",
+      testedAt: testedAtIso,
+      lastSuccessfulTestAt: existingRow ? toIsoString(existingRow.last_successful_test_at) || null : null,
+    };
+  }
+  if (!cleanTestUser || !isValidEmail(cleanTestUser)) {
+    return {
+      ok: false,
+      errorCode: "INVALID_USERNAME",
+      error: "Enter a complete, valid Gmail address as SMTP Username (for example, name@gmail.com).",
+      testedAt: testedAtIso,
+      lastSuccessfulTestAt: existingRow ? toIsoString(existingRow.last_successful_test_at) || null : null,
+    };
+  }
+  if (!cleanTestPass) {
+    return {
+      ok: false,
+      errorCode: "MISSING_PASSWORD",
+      error: "SMTP App Password is not configured. Enter your 16-character Google App Password before testing.",
+      testedAt: testedAtIso,
+      lastSuccessfulTestAt: existingRow ? toIsoString(existingRow.last_successful_test_at) || null : null,
+    };
+  }
+  if (!isValidEmail(testCfg.fromEmail)) {
+    return {
+      ok: false,
+      errorCode: "INVALID_SENDER_EMAIL",
+      error: "Enter a valid Sender Email address before testing.",
       testedAt: testedAtIso,
       lastSuccessfulTestAt: existingRow ? toIsoString(existingRow.last_successful_test_at) || null : null,
     };
   }
 
-  const transporter = nodemailer.createTransport({
-    host: testCfg.host,
-    port: testCfg.port,
-    secure: testCfg.secure,
-    requireTLS: testCfg.starttls,
-    auth: {
-      user: testCfg.user,
-      pass: testCfg.pass,
-    },
-    connectionTimeout: 10000,
-    greetingTimeout: 10000,
-    socketTimeout: 15000,
-    tls: {
-      minVersion: "TLSv1.2",
-      rejectUnauthorized: true,
-    },
+  const transporter = createSmtpTransporter({
+    ...testCfg,
+    user: cleanTestUser,
+    pass: cleanTestPass,
   });
 
   try {
+    // Step 4: Explicitly verify SMTP connection & STARTTLS authentication before attempting delivery
     await transporter.verify();
 
     const appName = testCfg.appName || DEFAULT_APP_NAME;
@@ -958,6 +1067,10 @@ export async function sendTestSmtpEmail(params: {
         "X-Application-Name": sanitizeHeaderValue(appName),
       },
     });
+
+    if (Array.isArray(info.rejected) && info.rejected.length > 0) {
+      throw new Error(`SMTP server rejected recipient: ${info.rejected.join(", ")}`);
+    }
 
     if (existingRow) {
       await execute(
