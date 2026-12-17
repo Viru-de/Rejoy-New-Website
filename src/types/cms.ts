@@ -444,3 +444,31 @@ export interface PublicCmsBootstrap {
   teamMembers?: AboutTeamMember[];
   milestones?: AboutMilestone[];
 }
+
+export interface EmailSettingsAdminRecord {
+  id: number | null;
+  provider: string;
+  appName: string;
+  smtpHost: string;
+  smtpPort: number;
+  smtpSecure: boolean;
+  smtpSecurity: 'STARTTLS' | 'SSL/TLS';
+  smtpUsername: string;
+  hasPassword: boolean;
+  passwordMask: string;
+  senderName: string;
+  senderEmail: string;
+  isEnabled: boolean;
+  lastTestStatus: 'success' | 'failed' | null;
+  lastTestError: string | null;
+  lastTestedAt: string | null;
+  lastSuccessfulTestAt: string | null;
+  updatedAt: string | null;
+}
+
+export interface EmailSettingsRuntimeInfo {
+  source: 'database' | 'env' | 'unconfigured';
+  hasEncryptionKey: boolean;
+  envFallbackConfigured: boolean;
+  connectionStatus: 'connected' | 'error' | 'not_tested' | 'disabled';
+}

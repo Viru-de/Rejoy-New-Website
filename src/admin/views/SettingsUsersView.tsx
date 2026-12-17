@@ -1,9 +1,10 @@
 import React, { useEffect, useState } from 'react';
-import { Save, UserPlus, Trash2, KeyRound, Image as ImageIcon, Database, Download, RotateCcw, Upload, ShieldAlert } from 'lucide-react';
+import { Save, UserPlus, Trash2, KeyRound, Image as ImageIcon, Database, Download, RotateCcw, Upload, ShieldAlert, Mail } from 'lucide-react';
 import { adminFetch } from '../api';
 import type { AdminUser, CompanySettingsConfig } from '../../types/cms';
 import { useCMS } from '../../context/CMSContext';
 import { MediaPickerModal } from '../components/MediaPickerModal';
+import { EmailSettingsView } from './EmailSettingsView';
 
 interface SettingsUsersViewProps {
   currentUser: AdminUser;
@@ -20,7 +21,7 @@ export const SettingsUsersView: React.FC<SettingsUsersViewProps> = ({ currentUse
   const { refreshCms } = useCMS();
   const isSuperAdmin = currentUser.role === 'super_admin';
 
-  const [tab, setTab] = useState<'settings' | 'users' | 'backups' | 'password'>('settings');
+  const [tab, setTab] = useState<'settings' | 'email' | 'users' | 'backups' | 'password'>('settings');
   const [settings, setSettings] = useState<CompanySettingsConfig | null>(null);
   const [users, setUsers] = useState<AdminUser[]>([]);
   const [backups, setBackups] = useState<BackupFileInfo[]>([]);
@@ -243,6 +244,14 @@ export const SettingsUsersView: React.FC<SettingsUsersViewProps> = ({ currentUse
         </button>
         {isSuperAdmin && (
           <button
+            onClick={() => setTab('email')}
+            className={`px-3.5 py-2 rounded-lg font-bold flex items-center gap-1.5 ${tab === 'email' ? 'bg-[#0B4F6C] text-white' : 'bg-white dark:bg-[#0B132B] border border-slate-200 dark:border-slate-800'}`}
+          >
+            <Mail className="w-3.5 h-3.5" /> Email Configuration (SMTP)
+          </button>
+        )}
+        {isSuperAdmin && (
+          <button
             onClick={() => setTab('users')}
             className={`px-3.5 py-2 rounded-lg font-bold ${tab === 'users' ? 'bg-[#0B4F6C] text-white' : 'bg-white dark:bg-[#0B132B] border border-slate-200 dark:border-slate-800'}`}
           >
@@ -267,6 +276,8 @@ export const SettingsUsersView: React.FC<SettingsUsersViewProps> = ({ currentUse
 
       {notice && <div className="px-4 py-2.5 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-600 dark:text-emerald-400 font-semibold">{notice}</div>}
       {error && <div className="px-4 py-2.5 rounded-xl bg-red-500/10 border border-red-500/30 text-red-500 font-semibold">{error}</div>}
+
+      {tab === 'email' && isSuperAdmin && <EmailSettingsView currentUser={currentUser} />}
 
       {tab === 'settings' && settings && (
         <form onSubmit={handleSaveSettings} className="p-5 rounded-xl bg-white dark:bg-[#0B132B] border border-slate-200 dark:border-slate-800 space-y-4">

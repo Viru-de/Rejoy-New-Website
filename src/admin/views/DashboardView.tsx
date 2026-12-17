@@ -24,7 +24,8 @@ export type AdminSectionKey =
   | 'about'
   | 'media'
   | 'seo'
-  | 'settings';
+  | 'settings'
+  | 'email-settings';
 
 interface DashboardViewProps {
   onSelectSection: (section: AdminSectionKey) => void;

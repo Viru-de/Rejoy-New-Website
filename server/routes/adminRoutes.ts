@@ -39,6 +39,11 @@ import {
   resolveSafeBackupPath,
   restoreDatabaseFromFile,
 } from "../backupService.js";
+import {
+  getAdminEmailSettingsView,
+  saveEmailSettingsToDb,
+  sendTestSmtpEmail,
+} from "../mailService.js";
 
 const ALLOWED_IMAGE_MIMES = new Map<string, string>([
   ["image/jpeg", ".jpg"],
@@ -1840,6 +1845,106 @@ export function registerAdminRoutes(app: Express): void {
         getIp(req)
       );
       res.json({ companyInfo: payload });
+    })
+  );
+
+  // ==========================================
+  // 10B. EMAIL CONFIGURATION (SMTP) — Super Admin strictly
+  // ==========================================
+  router.get(
+    "/email-settings",
+    requireSuperAdmin,
+    asyncHandler(async (_req: AuthenticatedRequest, res: Response) => {
+      const data = await getAdminEmailSettingsView();
+      res.json(data);
+    })
+  );
+
+  router.put(
+    "/email-settings",
+    requireSuperAdmin,
+    asyncHandler(async (req: AuthenticatedRequest, res: Response) => {
+      const payload = req.body;
+      if (!payload || typeof payload !== "object") {
+        res.status(400).json({ error: "Invalid email configuration payload." });
+        return;
+      }
+
+      try {
+        const result = await saveEmailSettingsToDb(payload);
+        await logAdminActivity(
+          req.adminUser!.id,
+          req.adminUser!.name,
+          req.adminUser!.role,
+          "update",
+          "email_settings",
+          result.settings.id || "smtp",
+          `Updated SMTP email configuration (provider=${result.settings.provider}, host=${result.settings.smtpHost}:${result.settings.smtpPort}, enabled=${result.settings.isEnabled})`,
+          getIp(req)
+        );
+        res.json({
+          ok: true,
+          message: "SMTP email configuration saved securely.",
+          ...result,
+        });
+      } catch (err: any) {
+        res.status(400).json({
+          error: err?.message || "Failed to save SMTP email configuration.",
+        });
+      }
+    })
+  );
+
+  router.post(
+    "/email-settings/test",
+    requireSuperAdmin,
+    asyncHandler(async (req: AuthenticatedRequest, res: Response) => {
+      const recipientEmail = String(req.body?.recipientEmail || "").trim();
+      const override =
+        req.body?.settings && typeof req.body.settings === "object"
+          ? req.body.settings
+          : undefined;
+
+      const testResult = await sendTestSmtpEmail({
+        recipientEmail,
+        override,
+      });
+
+      const refreshed = await getAdminEmailSettingsView();
+
+      await logAdminActivity(
+        req.adminUser!.id,
+        req.adminUser!.name,
+        req.adminUser!.role,
+        "test",
+        "email_settings",
+        refreshed.settings.id || "smtp",
+        testResult.ok
+          ? `SMTP test email sent successfully to ${recipientEmail}`
+          : `SMTP test email failed (${testResult.errorCode || "ERROR"})`,
+        getIp(req)
+      );
+
+      if (!testResult.ok) {
+        res.status(400).json({
+          ok: false,
+          error: testResult.error || "Failed to send SMTP test email.",
+          errorCode: testResult.errorCode,
+          testedAt: testResult.testedAt,
+          lastSuccessfulTestAt: testResult.lastSuccessfulTestAt,
+          ...refreshed,
+        });
+        return;
+      }
+
+      res.json({
+        ok: true,
+        message: "Test email sent successfully! Check your recipient inbox.",
+        messageId: testResult.messageId,
+        testedAt: testResult.testedAt,
+        lastSuccessfulTestAt: testResult.lastSuccessfulTestAt,
+        ...refreshed,
+      });
     })
   );
 

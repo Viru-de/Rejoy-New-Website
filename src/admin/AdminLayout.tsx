@@ -15,6 +15,7 @@ import {
   X,
   PanelLeft,
   AlertTriangle,
+  Mail,
 } from 'lucide-react';
 import type { AdminUser } from '../types/cms';
 import { RejoyLogo } from '../components/RejoyLogo';
@@ -29,6 +30,7 @@ import { AboutManagerView } from './views/AboutManagerView';
 import { MediaLibraryView } from './views/MediaLibraryView';
 import { SeoManagerView } from './views/SeoManagerView';
 import { SettingsUsersView } from './views/SettingsUsersView';
+import { EmailSettingsView } from './views/EmailSettingsView';
 
 interface AdminLayoutProps {
   user: AdminUser;
@@ -67,7 +69,11 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
     onLoggedOut();
   };
 
-  const activeNav = NAV_ITEMS.find((n) => n.key === section) || NAV_ITEMS[0];
+  const isSuperAdmin = user.role === 'super_admin';
+  const activeNav =
+    section === 'email-settings'
+      ? { key: 'email-settings' as AdminSectionKey, label: 'Settings → Email Configuration (SMTP)' }
+      : NAV_ITEMS.find((n) => n.key === section) || NAV_ITEMS[0];
 
   const renderContent = () => {
     switch (section) {
@@ -91,6 +97,8 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
         return <SeoManagerView />;
       case 'settings':
         return <SettingsUsersView currentUser={user} />;
+      case 'email-settings':
+        return <EmailSettingsView currentUser={user} />;
       default:
         return <DashboardView onSelectSection={setSection} />;
     }
@@ -112,18 +120,32 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
             const Icon = item.icon;
             const active = section === item.key;
             return (
-              <button
-                key={item.key}
-                onClick={() => setSection(item.key)}
-                className={`w-full px-3.5 py-2.5 rounded-lg text-xs font-semibold flex items-center gap-3 transition ${
-                  active
-                    ? 'bg-white/15 text-[#FDB813] font-bold'
-                    : 'text-slate-200 hover:bg-white/10 hover:text-white'
-                }`}
-              >
-                <Icon className="w-4 h-4 shrink-0" />
-                <span>{item.label}</span>
-              </button>
+              <React.Fragment key={item.key}>
+                <button
+                  onClick={() => setSection(item.key)}
+                  className={`w-full px-3.5 py-2.5 rounded-lg text-xs font-semibold flex items-center gap-3 transition ${
+                    active
+                      ? 'bg-white/15 text-[#FDB813] font-bold'
+                      : 'text-slate-200 hover:bg-white/10 hover:text-white'
+                  }`}
+                >
+                  <Icon className="w-4 h-4 shrink-0" />
+                  <span>{item.label}</span>
+                </button>
+                {item.key === 'settings' && isSuperAdmin && (
+                  <button
+                    onClick={() => setSection('email-settings')}
+                    className={`w-full pl-8 pr-3 py-2 rounded-lg text-[11px] font-semibold flex items-center gap-2.5 transition ${
+                      section === 'email-settings'
+                        ? 'bg-white/15 text-[#FDB813] font-bold'
+                        : 'text-slate-300 hover:bg-white/10 hover:text-white'
+                    }`}
+                  >
+                    <Mail className="w-3.5 h-3.5 shrink-0" />
+                    <span className="truncate">Email Configuration (SMTP)</span>
+                  </button>
+                )}
+              </React.Fragment>
             );
           })}
         </nav>
@@ -157,19 +179,34 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
               {NAV_ITEMS.map((item) => {
                 const Icon = item.icon;
                 return (
-                  <button
-                    key={item.key}
-                    onClick={() => {
-                      setSection(item.key);
-                      setMobileSidebarOpen(false);
-                    }}
-                    className={`w-full px-3 py-2.5 rounded-lg text-xs font-semibold flex items-center gap-3 ${
-                      section === item.key ? 'bg-white/15 text-[#FDB813]' : 'text-slate-200'
-                    }`}
-                  >
-                    <Icon className="w-4 h-4" />
-                    <span>{item.label}</span>
-                  </button>
+                  <React.Fragment key={item.key}>
+                    <button
+                      onClick={() => {
+                        setSection(item.key);
+                        setMobileSidebarOpen(false);
+                      }}
+                      className={`w-full px-3 py-2.5 rounded-lg text-xs font-semibold flex items-center gap-3 ${
+                        section === item.key ? 'bg-white/15 text-[#FDB813]' : 'text-slate-200'
+                      }`}
+                    >
+                      <Icon className="w-4 h-4" />
+                      <span>{item.label}</span>
+                    </button>
+                    {item.key === 'settings' && isSuperAdmin && (
+                      <button
+                        onClick={() => {
+                          setSection('email-settings');
+                          setMobileSidebarOpen(false);
+                        }}
+                        className={`w-full pl-8 pr-3 py-2 rounded-lg text-[11px] font-semibold flex items-center gap-2.5 ${
+                          section === 'email-settings' ? 'bg-white/15 text-[#FDB813]' : 'text-slate-300'
+                        }`}
+                      >
+                        <Mail className="w-3.5 h-3.5" />
+                        <span>Email Configuration (SMTP)</span>
+                      </button>
+                    )}
+                  </React.Fragment>
                 );
               })}
             </nav>

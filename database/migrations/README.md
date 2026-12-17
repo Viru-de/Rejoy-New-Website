@@ -10,6 +10,7 @@ This directory contains versioned, idempotent MySQL 8.0+ (`InnoDB`, `utf8mb4`, `
 | `002_seed_initial_data.sql` | Seeds default roles, granular permissions, header menu, global company/footer/about settings, 19 system pages + SEO metadata, blog categories/tags, media folders, schema/sitemap defaults. | Uses `INSERT IGNORE` & `WHERE NOT EXISTS` |
 | `003_admin_setup.sql` | Verifies RBAC integrity and records system setup audit metadata without storing plaintext passwords or tokens. | Uses `INSERT IGNORE` & `WHERE NOT EXISTS` |
 | `004_frontend_content_migration.sql` | Migrates static frontend catalog from `src/data/solarData.ts` & `src/pages/LocationsPage.tsx` (company details, 4 stats, 3 hero slides, 8 services, 3 directors, 4 milestones, 4 projects, 5 FAQs, 2 subsidy schemes, 34 Chhattisgarh districts, 3 blogs + tags, 2 news articles). | Uses `INSERT IGNORE` |
+| `005_email_settings.sql` | Creates `email_settings` table for Admin Dashboard Gmail/SMTP configuration with AES-256-GCM encrypted passwords and test tracking. | Uses `CREATE TABLE IF NOT EXISTS` |
 
 ## Frontend-to-Database Content Mapping
 
@@ -73,6 +74,7 @@ mysql -h "$DB_HOST" -P "${DB_PORT:-3306}" -u "$DB_USER" -p"$DB_PASSWORD" "$DB_NA
 mysql -h "$DB_HOST" -P "${DB_PORT:-3306}" -u "$DB_USER" -p"$DB_PASSWORD" "$DB_NAME" < database/migrations/002_seed_initial_data.sql
 mysql -h "$DB_HOST" -P "${DB_PORT:-3306}" -u "$DB_USER" -p"$DB_PASSWORD" "$DB_NAME" < database/migrations/003_admin_setup.sql
 mysql -h "$DB_HOST" -P "${DB_PORT:-3306}" -u "$DB_USER" -p"$DB_PASSWORD" "$DB_NAME" < database/migrations/004_frontend_content_migration.sql
+mysql -h "$DB_HOST" -P "${DB_PORT:-3306}" -u "$DB_USER" -p"$DB_PASSWORD" "$DB_NAME" < database/migrations/005_email_settings.sql
 ```
 
 ### Option 3: Hostinger phpMyAdmin Import
